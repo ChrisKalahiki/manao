@@ -13,6 +13,11 @@ export function resolveGoogleTokenPath(env: NodeJS.ProcessEnv = process.env): st
   return path.join(dataHome(env), "manao", "google-token.json");
 }
 
+/** Where the hub keeps its Push (VAPID) keys: `$XDG_DATA_HOME/manao/push-keys.json` (default `~/.local/share`). */
+export function resolvePushKeysPath(env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(dataHome(env), "manao", "push-keys.json");
+}
+
 /** `MANAO_DB`, else the config's `dbPath`, else `$XDG_DATA_HOME/manao/hub.db` (default `~/.local/share`). */
 export function resolveDbPath(env: NodeJS.ProcessEnv = process.env, config: { dbPath?: string } = {}): string {
   if (env.MANAO_DB) return env.MANAO_DB;

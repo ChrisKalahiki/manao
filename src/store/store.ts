@@ -7,6 +7,7 @@ import { EVENTS_SCHEMA, type EventsPart, eventsPart } from "./events.js";
 import { HEALTH_SCHEMA, type HealthPart, healthPart } from "./health.js";
 import { ITEMS_SCHEMA, type ItemsPart, itemsPart, upgradeItems } from "./items.js";
 import { MEASUREMENTS_SCHEMA, type MeasurementsPart, measurementsPart } from "./measurements.js";
+import { PUSH_SUBSCRIPTIONS_SCHEMA, type PushSubscriptionsPart, pushSubscriptionsPart } from "./push-subscriptions.js";
 import { type UpkeepPart, upkeepPart } from "./upkeep.js";
 
 /**
@@ -19,6 +20,7 @@ export type Store = ItemSink &
   EventsPart &
   HealthPart &
   MeasurementsPart &
+  PushSubscriptionsPart &
   UpkeepPart & {
     close(): void;
   };
@@ -36,10 +38,10 @@ export interface StoreOptions {
  * Bump when a part's schema changes. Each part's `CREATE ... IF NOT EXISTS`
  * statements upgrade an older store in place, and a column added to an
  * existing table has its own upgrade: version 2 added Measurements, version 3
- * the Items' `first_seen_at` (`upgradeItems`).
+ * the Items' `first_seen_at` (`upgradeItems`), version 4 push subscriptions.
  */
-const SCHEMA_VERSION = 3;
-const SCHEMA = [ITEMS_SCHEMA, EVENTS_SCHEMA, HEALTH_SCHEMA, MEASUREMENTS_SCHEMA];
+const SCHEMA_VERSION = 4;
+const SCHEMA = [ITEMS_SCHEMA, EVENTS_SCHEMA, HEALTH_SCHEMA, MEASUREMENTS_SCHEMA, PUSH_SUBSCRIPTIONS_SCHEMA];
 
 /**
  * Opens (creating if needed) the store at `file`, or an in-memory one for
@@ -56,6 +58,7 @@ export function openStore(file: string, opts: StoreOptions = {}): Store {
     ...eventsPart(ctx),
     ...healthPart(ctx),
     ...measurementsPart(ctx),
+    ...pushSubscriptionsPart(ctx),
     ...upkeepPart(ctx),
     close: () => db.close(),
   };

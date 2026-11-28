@@ -27,6 +27,7 @@ describe("package exports", () => {
       "resolveConfigPath",
       "resolveDbPath",
       "resolveGoogleTokenPath",
+      "resolvePushKeysPath",
       "resolveSocketPath",
       "sortForDashboard",
       "startHub",

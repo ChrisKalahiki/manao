@@ -1,4 +1,6 @@
 import type { SourceHealth } from "../hub.js";
+import type { PushDevice } from "../push.js";
+import { PushToggle } from "./push-toggle.js";
 import { Ago } from "./when.js";
 import { Widget } from "./widget.js";
 
@@ -6,10 +8,12 @@ export interface SourcesWidgetProps {
   sources: SourceHealth[];
   /** The hub's clock. */
   now: string;
+  /** This browser's Push by default; tests pass a fake. */
+  pushDevice?: PushDevice | null;
 }
 
-/** Each Source's Health: Healthy or Stale, when it was last ok, and why it is not. */
-export function SourcesWidget({ sources, now }: SourcesWidgetProps) {
+/** Each Source's Health: Healthy or Stale, when it was last ok, and why it is not; then this device's notifications. */
+export function SourcesWidget({ sources, now, pushDevice }: SourcesWidgetProps) {
   const healthy = sources.filter((s) => s.healthy).length;
   return (
     <Widget
@@ -17,6 +21,7 @@ export function SourcesWidget({ sources, now }: SourcesWidgetProps) {
       title="Sources"
       count={`${healthy} of ${sources.length} Healthy`}
       empty={sources.length === 0 ? "No Source has reported yet." : null}
+      footer={<PushToggle device={pushDevice} />}
     >
       <ul class="rows">
         {sources.map((s) => (

@@ -10,6 +10,12 @@ export type { EventQueries, EventsPart, StoredEvent } from "./store/events.js";
 export type { HealthPart, HealthQueries, SourceHealth } from "./store/health.js";
 export type { MeasurementFilter, MeasurementQueries, MeasurementsPart, StoredMeasurement } from "./store/measurements.js";
 export type { Measurement, Metric, MetricUnit } from "./measurement.js";
+export type {
+  PushSubscriptionKeys,
+  PushSubscriptionQueries,
+  PushSubscriptionsPart,
+  StoredPushSubscription,
+} from "./store/push-subscriptions.js";
 export type { UpkeepPart } from "./store/upkeep.js";
 export * from "./hub/hub.js";
 export * from "./hub/config.js";

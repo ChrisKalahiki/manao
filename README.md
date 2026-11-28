@@ -1,6 +1,6 @@
 # Manaʻo
 
-**Manaʻo** is a personal hub for turning thoughts, tasks, and information into clarity and purposeful action. It brings agents, Todos, appointments, research Picks and daily Measurements into one read-only view. `manao run` starts the hub process: it reads the Herdr app's herdr-core socket, turns agent state into normalized hub Items and transition Events, and keeps them with each Source's Health in a SQLite store that other processes can read. It also serves a small read-only HTTP API on localhost for the dashboard, and `manao mcp` lets agents read the same store over MCP. Nothing here can type into a terminal, focus, close, or stop anything.
+**Manaʻo** is a personal hub for turning thoughts, tasks, and information into clarity and purposeful action. It brings agents, Todos, appointments, research Picks and daily Measurements into one read-only view. `manao run` starts the hub process: it reads the Herdr app's herdr-core socket, turns agent state into normalized hub Items and transition Events, and keeps them with each Source's Health in a SQLite store that other processes can read. It also serves a small HTTP API on localhost for the dashboard (read-only, but for registering a device for notifications), and `manao mcp` lets agents read the same store over MCP. Nothing here can type into a terminal, focus, close, or stop anything.
 
 The name comes from the Hawaiian word *manaʻo*, whose meanings include thought, idea, intention and meaning ([Pukui–Elbert dictionary](https://wehe.hilo.hawaii.edu/?q=mana%CA%BBo)).
 
@@ -152,7 +152,7 @@ Keep the vault out of an iCloud-synced folder. With iCloud Drive's Desktop & Doc
 
 ## The API
 
-`manao run` serves a read-only JSON API on `127.0.0.1` and prints its address at startup. Config: `"api": { "port": 7420 }` (the default; `0` picks a free port), or `"api": false` to run the hub without it. If the port is taken, the hub refuses to start and names the port.
+`manao run` serves a JSON API on `127.0.0.1`, read-only but for registering a device for notifications, and prints its address at startup. Config: `"api": { "port": 7420 }` (the default; `0` picks a free port), or `"api": false` to run the hub without it. If the port is taken, the hub refuses to start and names the port.
 
 ```
 curl -s localhost:7420/api/items                            # every Item
@@ -175,7 +175,9 @@ curl -s 'localhost:7420/api/events?since=2026-10-19T08:00:00Z' # every Event sin
 
 `GET /api/agenda` returns the Agenda, what is on your plate Today: `{ now, attention, appointments, openings, todos, staleSources }`. `attention` holds every Item with Attention, from any Source and of any type, ordered by Source, type, then as the Adapter sent them; `appointments` holds every Appointment running at any time Today (the hub's date, in its time zone), ended ones included, all-day first, then by start, then by title; `openings` holds the free stretches left in Today's Workday (config `workday`, default 09:00 to 18:00 Monday to Friday) as `{ start, end, focus }`, at least 30 minutes each and starting no earlier than now rounded up to the quarter hour: accepted, tentative and your own timed Appointments are busy, out-of-office closes its span (all of the day when all-day), unanswered invitations and all-day Appointments are free, and focus time is free but marked `focus: true`; it is `[]` on a day outside the Workday and `null` when no calendar Source is enabled, and comes from the last known Appointments while the calendar is Stale; `staleSources` holds the Health of every Source that is not Healthy, so you know what the Agenda may be missing. Items are as `/api/items` returns them, and a Stale Source's Items stay, marked `sourceOk: false`. `todos` holds the open Todos of the current Weekly Note in line order, each keeping `groupPath`, `line` and `parentId` in `data`; done and dropped ones are left out. It takes no parameters.
 
-Every endpoint is GET only and answers with JSON. Errors are `{ "error": "..." }`: 400 for an unknown, repeated or malformed parameter (the message names it), 403 for a `Host` other than `localhost:<port>`, `127.0.0.1:<port>` or a `*.ts.net` name (this blocks DNS rebinding from a browser on the same machine), 404 for an unknown path and 405 for any method but GET. There is no authentication and no CORS: the API only listens on localhost, and your tailnet is the boundary.
+With notifications on (below), `GET /api/push/key` returns `{ now, publicKey }`, and `POST` and `DELETE /api/push/subscription` add and remove a device's push subscription; the dashboard calls them for you. They are the only writes, take only `Content-Type: application/json` (415 otherwise) and a body under 4 KB (413), and are 404s while notifications are off.
+
+Every other endpoint is GET only, and every endpoint answers with JSON. Errors are `{ "error": "..." }`: 400 for an unknown, repeated or malformed parameter or body field (the message names it), 403 for a `Host` other than `localhost:<port>`, `127.0.0.1:<port>` or a `*.ts.net` name (this blocks DNS rebinding from a browser on the same machine), 404 for an unknown path and 405 for a method the path does not take. There is no authentication and no CORS: the API only listens on localhost, and your tailnet is the boundary.
 
 To reach it from your phone, put it on your tailnet with HTTPS (one command on the hub host, run once; it persists across restarts):
 
@@ -205,6 +207,16 @@ Never `tailscale funnel`. On the phone (signed in to the same tailnet), open the
 The installed app keeps only its shell (the page, scripts, styles and icons) in a service worker cache, so it opens at once and can say the hub is unreachable while offline. It never caches `/api`: what it shows always came from the hub. After a rebuild and restart, the next time the app opens or reloads it finds the new service worker, which takes over at once (it does not wait for open windows to close) and removes the old shell. A window that was already open keeps the page it loaded until it reloads.
 
 Papers lists the week's Picks by day, newest first. Each shows its title (a link to the paper, only when the link is `https:`), its Interests, why it was picked, and whether it is a Wildcard or kept. Each day's heading links to that day's Briefing as `obsidian://open?file=<path in the vault>`. manao does not know the vault's name, so the link names none and Obsidian opens the note in the vault it has open. That works when the device has one vault; with several, open the vault that holds the Briefings first.
+
+### Notifications
+
+The hub can send notifications to your phone (or any browser that installed the dashboard) when something needs you. They are off until you turn them on:
+
+1. Add `"push": {}` to the config (see `config.example.json`; `quietHours` defaults to 22:00 to 08:00) and restart the hub. On first start it makes a key pair at `$XDG_DATA_HOME/manao/push-keys.json` (`~/.local/share/...`, owner-only). Keep that file: devices subscribed with its public key stop receiving notifications if it is replaced, and if it is corrupt the hub refuses to start and names it.
+2. Open the dashboard over `https://…ts.net` (notifications, like the install, need HTTPS) and go to **All**. At the bottom of Sources, tap **Turn on notifications** and allow them. A "Notifications are on" notification arrives.
+3. **Turn off notifications** in the same place stops them for that device.
+
+Notifications travel through your browser's push service (Google's, for Chrome), so they arrive while the phone is off the tailnet. The content is encrypted end to end: the push service sees only when one was sent (ADR 0003). Tapping one opens Today. For now the hub sends only that confirmation; notifications for what needs you come next.
 
 For UI work, `bun run dev:dashboard` runs Vite's dev server with `/api` proxied to a running hub (`MANAO_API`, default `http://127.0.0.1:7420`); it does not install the service worker.
 

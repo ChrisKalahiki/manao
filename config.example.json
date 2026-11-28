@@ -22,6 +22,12 @@
     "days": ["mon", "tue", "wed", "thu", "fri"]
   },
 
+  "//push": "Opt-in: notifications to each device that turns them on in the dashboard's Sources widget (README \"Notifications\"). Leave it out to send none. Keys are generated once at $XDG_DATA_HOME/manao/push-keys.json.",
+  "push": {
+    "//quietHours": "HH:MM, 24-hour, in the system time zone; start after end wraps past midnight. Nothing is sent inside them. Default 22:00 to 08:00.",
+    "quietHours": { "start": "22:00", "end": "08:00" }
+  },
+
   "//sources": "Each key is one enabled Source; leave a Source out to turn it off. Leaving out \"sources\" entirely enables Herdr with its defaults.",
   "sources": {
     "herdr": {

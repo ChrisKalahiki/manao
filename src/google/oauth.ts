@@ -1,8 +1,7 @@
-import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { errorMessage } from "../error-message.js";
+import { writePrivateJson } from "../private-file.js";
 
 /** Where Google lives; tests point these at a fake. */
 export interface GoogleEndpoints {
@@ -161,16 +160,8 @@ const brokenToken = (file: string, problem: string) =>
   new GoogleError("not-connected", `Google token file ${file} ${problem}: ${RECONNECT}`);
 
 /** Atomic and owner-only: a reader never sees half a token, and no other user any of it. */
-export async function writeToken(file: string, token: GoogleToken): Promise<void> {
-  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  const temp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
-  try {
-    await writeFile(temp, `${JSON.stringify(token, null, 2)}\n`, { mode: 0o600, flag: "wx" });
-    await rename(temp, file);
-  } catch (error) {
-    await rm(temp, { force: true });
-    throw error;
-  }
+export function writeToken(file: string, token: GoogleToken): Promise<void> {
+  return writePrivateJson(file, token);
 }
 
 export interface GoogleResponse {

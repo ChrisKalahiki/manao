@@ -11,10 +11,12 @@ export interface WidgetProps {
   /** What to say in place of the rows; null when there are rows. */
   empty: string | null;
   children: ComponentChildren;
+  /** Shown after the rows, or after why there are none. */
+  footer?: ComponentChildren;
 }
 
 /** The frame every widget shares: a labelled section, its heading and count, then its rows or why there are none. */
-export function Widget({ name, title, count, empty, children }: WidgetProps) {
+export function Widget({ name, title, count, empty, children, footer }: WidgetProps) {
   const titleId = `${name}-title`;
   return (
     <section class="widget" aria-labelledby={titleId}>
@@ -23,6 +25,7 @@ export function Widget({ name, title, count, empty, children }: WidgetProps) {
         {empty === null && <p class="widget-count">{count}</p>}
       </header>
       {empty === null ? children : <p class="empty">{empty}</p>}
+      {footer}
     </section>
   );
 }

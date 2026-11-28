@@ -939,6 +939,86 @@ p {
   fill: var(--ink-faint);
 }
 
+/*
+ * Notifications: a setting for this device, not another Source, so it sits
+ * below a dashed rule at the foot of the Sources widget. Its status is a
+ * margin note in the italic serif; the button is a ruled ledger key in the
+ * tabs' small capitals. On lifts the note to upright ink; blocked keeps the
+ * quiet note, with no button and no warning colour.
+ */
+
+.push {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  padding: var(--space-4) 0 var(--space-2);
+  border-top: 1px dashed var(--rule);
+}
+
+.push-status {
+  color: var(--ink-soft);
+  font: italic 400 0.9375rem/1.4 var(--serif);
+}
+
+.push[data-state="on"] .push-status {
+  color: var(--ink);
+  font-style: normal;
+}
+
+.push-button {
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--ink-soft);
+  border-radius: calc(var(--radius) / 2);
+  background: transparent;
+  color: var(--ink);
+  font: 600 0.75rem/1.2 var(--sans);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease-out,
+    border-color 160ms ease-out;
+}
+
+.push-button:hover:not(:disabled) {
+  border-color: var(--ink);
+  background: var(--paper);
+}
+
+.push-button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.push-button:disabled {
+  border-style: dashed;
+  border-color: var(--rule);
+  color: var(--ink-faint);
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .push-button {
+    transition: none;
+  }
+}
+
+@media (min-width: 52rem) {
+  .push-button {
+    justify-self: start;
+  }
+}
+
+.push .error {
+  margin-top: 0;
+}
+
+/* The hub check failed before any state: the same note, set off from the rows above as the toggle is. */
+.widget > .error {
+  margin: var(--space-2) 0 var(--space-2);
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
