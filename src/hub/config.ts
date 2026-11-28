@@ -7,7 +7,9 @@ import { GoogleCalendarAdapter } from "../google-calendar/adapter.js";
 import { GoogleHealthAdapter } from "../google-health/adapter.js";
 import type { GoogleEndpoints } from "../google/oauth.js";
 import { HerdrAdapter } from "../herdr/adapter.js";
+import { DEFAULT_WORKDAY, WEEKDAYS, type Weekday, type Workday } from "../opening.js";
 import { PaperBotAdapter } from "../paper-bot/adapter.js";
+import type { AgendaConfig } from "../query/queries.js";
 import { GOOGLE_SOURCE_NAMES } from "./google-sources.js";
 import { resolveGoogleTokenPath } from "./paths.js";
 
@@ -72,6 +74,8 @@ export interface HubConfig {
   api: ApiConfig | false;
   /** Where the store lives; `MANAO_DB` wins over it. */
   dbPath?: string;
+  /** Where the Agenda looks for Openings. */
+  workday: Workday;
 }
 
 /** A config the hub refuses to start with. The message names the field. */
@@ -86,6 +90,7 @@ const CONFIG_KEYS = Object.keys({
   eventRetentionDays: true,
   api: true,
   dbPath: true,
+  workday: true,
 } satisfies Record<keyof HubConfig, true>);
 const SOURCES = Object.keys({
   herdr: true,
@@ -118,6 +123,7 @@ const GOOGLE_HEALTH_KEYS = Object.keys({
 } satisfies Record<keyof GoogleHealthConfig, true>);
 const MAX_BACKFILL_DAYS = 90;
 const GOOGLE_KEYS = Object.keys({ client: true } satisfies Record<keyof GoogleConfig, true>);
+const WORKDAY_KEYS = Object.keys({ start: true, end: true, days: true } satisfies Record<keyof Workday, true>);
 const API_KEYS = Object.keys({ port: true } satisfies Record<keyof ApiConfig, true>);
 const DEFAULT_API_PORT = 7420;
 
@@ -165,7 +171,13 @@ export function parseConfig(raw: unknown): HubConfig {
     eventRetentionDays: optional(root.eventRetentionDays, "eventRetentionDays", positiveInteger) ?? 30,
     api: root.api === undefined ? { port: DEFAULT_API_PORT } : apiConfig(root.api),
     dbPath: optional(root.dbPath, "dbPath", absolutePath),
+    workday: root.workday === undefined ? { ...DEFAULT_WORKDAY } : workdayConfig(root.workday),
   };
+}
+
+/** What the Agenda reads from the config: the Workday, and whether any Source of Appointments is enabled. */
+export function agendaConfig(config: HubConfig): AgendaConfig {
+  return { workday: config.workday, appointments: config.sources.googleCalendar !== undefined };
 }
 
 function herdrConfig(raw: unknown): HerdrConfig {
@@ -213,6 +225,14 @@ function googleConfig(raw: unknown): GoogleConfig | undefined {
   const google = object(raw, "google", GOOGLE_KEYS);
   const client = optional(google.client, "google.client", absolutePath);
   return client === undefined ? undefined : { client };
+}
+
+function workdayConfig(raw: unknown): Workday {
+  const workday = object(raw, "workday", WORKDAY_KEYS);
+  const start = optional(workday.start, "workday.start", timeOfDay) ?? DEFAULT_WORKDAY.start;
+  const end = optional(workday.end, "workday.end", timeOfDay) ?? DEFAULT_WORKDAY.end;
+  if (end <= start) throw new ConfigError("workday.end must be after workday.start");
+  return { start, end, days: optional(workday.days, "workday.days", weekdays) ?? [...DEFAULT_WORKDAY.days] };
 }
 
 function apiConfig(raw: unknown): ApiConfig | false {
@@ -351,6 +371,23 @@ const calendarIds: Check<string[]> = (value, field) => {
     throw new ConfigError(`${field} must be a non-empty list of distinct calendar ids`);
   }
   return ids;
+};
+
+/** `HH:MM`, 24-hour; zero-padded, so two compare as text. */
+const timeOfDay: Check<string> = (value, field) => {
+  if (typeof value !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
+    throw new ConfigError(`${field} must be a time of day as HH:MM, 00:00 to 23:59`);
+  }
+  return value;
+};
+
+const weekdays: Check<Weekday[]> = (value, field) => {
+  const days: unknown[] = Array.isArray(value) ? value : [];
+  const isWeekday = (day: unknown): day is Weekday => WEEKDAYS.some((weekday) => weekday === day);
+  if (days.length === 0 || !days.every(isWeekday) || new Set(days).size !== days.length) {
+    throw new ConfigError(`${field} must be a non-empty list of distinct days: ${WEEKDAYS.join(", ")}`);
+  }
+  return days;
 };
 
 const port: Check<number> = (value, field) => {

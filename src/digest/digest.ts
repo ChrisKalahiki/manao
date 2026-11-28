@@ -6,7 +6,7 @@ import { addDays, localDate, startOfLocalDay } from "../local-time.js";
 import { lazyStore } from "../mcp/store.js";
 import { PAPER_ITEM_TYPE } from "../paper.js";
 import { PAPER_BOT_SOURCE_ID } from "../paper-bot/normalize.js";
-import { type AgendaResult, agenda, listMeasurements } from "../query/queries.js";
+import { type AgendaConfig, type AgendaResult, agenda, listMeasurements } from "../query/queries.js";
 import type { SourceHealth } from "../store/health.js";
 import type { StoredItem } from "../store/items.js";
 import type { StoredMeasurement } from "../store/measurements.js";
@@ -40,20 +40,20 @@ export interface DigestInput {
 }
 
 /** The digest for the Today of `now`, from the store at `dbPath` opened read-only, as `manao mcp` opens it. */
-export function digestFromStore(dbPath: string, now: Date): string {
+export function digestFromStore(dbPath: string, now: Date, agendaConfig: AgendaConfig): string {
   const store = lazyStore(dbPath, () => now);
   try {
-    return renderDigest(readDigest(store.get(), now));
+    return renderDigest(readDigest(store.get(), now, agendaConfig));
   } finally {
     store.close();
   }
 }
 
-export function readDigest(store: Store, now: Date): DigestInput {
+export function readDigest(store: Store, now: Date, agendaConfig: AgendaConfig): DigestInput {
   const today = localDate(now);
   return {
     now,
-    agenda: agenda(store, {}, now),
+    agenda: agenda(store, {}, now, agendaConfig),
     measurements: listMeasurements(store, { from: addDays(today, -MEASUREMENT_LOOKBACK_DAYS), to: today }, now).measurements,
     sources: store.health.list(),
     agents: store.items.list({ type: AGENT_ITEM_TYPE }),

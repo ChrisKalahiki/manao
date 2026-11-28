@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CALENDAR_SCOPES, readCalendars } from "../src/google-calendar/api.js";
 import { GoogleConnection, GoogleError, writeToken } from "../src/google/oauth.js";
 import { createAdapters, type GoogleCalendarConfig, parseConfig } from "../src/hub/config.js";
-import { type Hub, startHub } from "../src/hub/hub.js";
+import { type Hub, startHub, startHubFromConfig } from "../src/hub/hub.js";
 import {
   CLIENT_ID,
   CLIENT_SECRET,
@@ -102,6 +102,35 @@ describe("Google Calendar hub seam", () => {
       items: [{ source: SOURCE, type: "appointment", title: "standup", status: "upcoming", sourceOk: true }],
     });
     expect(health()).toMatchObject({ ok: true, healthy: true, staleAfterMs: 900_000 });
+  });
+
+  it("serves Today's Openings in /api/agenda, busy around accepted Appointments and free over unanswered ones", async () => {
+    await connect();
+    const unanswered = { attendees: [{ email: PRIMARY_ID, self: true, responseStatus: "needsAction" }] };
+    fake.entries.set(PRIMARY_ID, [
+      timed("review", local(21, 13), local(21, 14)),
+      timed("invite", local(21, 15), local(21, 16), unanswered),
+    ]);
+    const config = parseConfig({
+      google: { client: clientFile },
+      sources: { googleCalendar: {} },
+      api: { port: 0 },
+      workday: { start: "09:00", end: "17:00" },
+    });
+
+    hub = await startHubFromConfig(config, {
+      dbPath: path.join(dir, "hub.db"),
+      now: () => clock,
+      log: () => {},
+      googleEndpoints: fake.endpoints,
+      googleTimeoutMs: 500,
+    });
+    const response = await fetch(`${hub.apiUrl}/api/agenda`);
+
+    expect((await response.json()).openings).toEqual([
+      { start: local(21, 9).toISOString(), end: local(21, 13).toISOString(), focus: false },
+      { start: local(21, 14).toISOString(), end: local(21, 17).toISOString(), focus: false },
+    ]);
   });
 
   it("keeps only entries Chris has not declined, with his response", async () => {

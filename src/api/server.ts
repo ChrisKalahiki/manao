@@ -2,6 +2,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Store } from "../store/store.js";
 import { ParamError } from "../query/params.js";
+import type { AgendaConfig } from "../query/queries.js";
 import { type Dashboard, openDashboard, SECURITY_HEADERS } from "./dashboard.js";
 import { ROUTES, type Route } from "./routes.js";
 
@@ -11,6 +12,7 @@ export interface ApiOptions {
   port: number;
   /** The hub's clock; every response carries it as `now`. */
   now: () => Date;
+  agendaConfig: AgendaConfig;
   /** The built dashboard, served at every path outside /api. */
   dashboardDir: string;
   log: (line: string) => void;
@@ -107,7 +109,7 @@ function answer(
   if (!route) return { status: 404, body: { error: `No such path: ${url.pathname}` } };
   const now = opts.now();
   try {
-    return { status: 200, body: { now: now.toISOString(), ...route(url.searchParams, opts.store, now) } };
+    return { status: 200, body: { now: now.toISOString(), ...route(url.searchParams, opts.store, now, opts.agendaConfig) } };
   } catch (err) {
     if (err instanceof ParamError) return { status: 400, body: { error: err.message } };
     throw err;

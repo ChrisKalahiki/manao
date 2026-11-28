@@ -7,7 +7,7 @@ import { GoogleConnection } from "./google/oauth.js";
 import { signIn } from "./google/sign-in.js";
 import { uploadMarkdown } from "./google-drive/api.js";
 import { startHubFromConfig } from "./hub/hub.js";
-import { loadConfig } from "./hub/config.js";
+import { agendaConfig, loadConfig } from "./hub/config.js";
 import { googleScopes } from "./hub/google-sources.js";
 import { resolveConfigPath, resolveDbPath, resolveGoogleTokenPath } from "./hub/paths.js";
 import { homeRelative } from "./home-path.js";
@@ -95,8 +95,9 @@ async function run(): Promise<void> {
  * until it is fixed.
  */
 function mcp(): void {
-  const dbPath = () => resolveDbPath(process.env, loadConfig(resolveConfigPath()));
-  const manao = manaoMcp({ dbPath });
+  const config = () => loadConfig(resolveConfigPath());
+  const dbPath = () => resolveDbPath(process.env, config());
+  const manao = manaoMcp({ dbPath, agendaConfig: () => agendaConfig(config()) });
   const handle = serveStdio(() => manao.newServer(), {
     onerror: (err) => console.error(`manao mcp: ${err.message}`),
   });
@@ -127,7 +128,7 @@ async function digest(flags: Map<string, string | true>): Promise<void> {
   }
   const markdown = (() => {
     try {
-      return digestFromStore(resolveDbPath(process.env, config), new Date());
+      return digestFromStore(resolveDbPath(process.env, config), new Date(), agendaConfig(config));
     } catch (err) {
       throw fail(err instanceof Error ? err.message : String(err));
     }
