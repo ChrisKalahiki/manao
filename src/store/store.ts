@@ -5,7 +5,7 @@ import type { ItemSink } from "../core/types.js";
 import type { StoreContext } from "./context.js";
 import { EVENTS_SCHEMA, type EventsPart, eventsPart } from "./events.js";
 import { HEALTH_SCHEMA, type HealthPart, healthPart } from "./health.js";
-import { ITEMS_SCHEMA, type ItemsPart, itemsPart } from "./items.js";
+import { ITEMS_SCHEMA, type ItemsPart, itemsPart, upgradeItems } from "./items.js";
 import { MEASUREMENTS_SCHEMA, type MeasurementsPart, measurementsPart } from "./measurements.js";
 import { type UpkeepPart, upkeepPart } from "./upkeep.js";
 
@@ -34,9 +34,11 @@ export interface StoreOptions {
 
 /**
  * Bump when a part's schema changes. Each part's `CREATE ... IF NOT EXISTS`
- * statements upgrade an older store in place: version 2 added Measurements.
+ * statements upgrade an older store in place, and a column added to an
+ * existing table has its own upgrade: version 2 added Measurements, version 3
+ * the Items' `first_seen_at` (`upgradeItems`).
  */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const SCHEMA = [ITEMS_SCHEMA, EVENTS_SCHEMA, HEALTH_SCHEMA, MEASUREMENTS_SCHEMA];
 
 /**
@@ -44,9 +46,10 @@ const SCHEMA = [ITEMS_SCHEMA, EVENTS_SCHEMA, HEALTH_SCHEMA, MEASUREMENTS_SCHEMA]
  * ":memory:"; `readOnly` needs an existing file with a schema this version reads.
  */
 export function openStore(file: string, opts: StoreOptions = {}): Store {
-  const db = opts.readOnly ? openForReading(file) : openForWriting(file);
+  const now = opts.now ?? (() => new Date());
+  const db = opts.readOnly ? openForReading(file) : openForWriting(file, now());
 
-  const ctx: StoreContext = { db, now: opts.now ?? (() => new Date()) };
+  const ctx: StoreContext = { db, now };
 
   return {
     ...itemsPart(ctx),
@@ -77,13 +80,14 @@ function openForReading(file: string): Database.Database {
   return db;
 }
 
-function openForWriting(file: string): Database.Database {
+function openForWriting(file: string, now: Date): Database.Database {
   if (file !== ":memory:") mkdirSync(path.dirname(file), { recursive: true });
   const db = new Database(file);
   // WAL lets read-only processes read while the hub writes (ADR 0001).
   db.pragma("journal_mode = WAL");
   db.transaction(() => {
     for (const ddl of SCHEMA) db.exec(ddl);
+    upgradeItems(db, now);
     db.pragma(`user_version = ${SCHEMA_VERSION}`);
   })();
   return db;

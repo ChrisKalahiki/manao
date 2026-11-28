@@ -23,8 +23,8 @@ function item(over: Partial<HubItem> = {}): HubItem {
   };
 }
 
-/** How a query returns an Item whose Source has never reported Health. */
-const unreported = (i: HubItem) => ({ ...i, sourceOk: false, lastOkAt: null });
+/** How a query returns an Item whose Source has never reported Health, first seen at `firstSeenAt`. */
+const unreported = (i: HubItem, firstSeenAt = T1) => ({ ...i, firstSeenAt, sourceOk: false, lastOkAt: null });
 
 function event(over: Partial<HubEvent> = {}): HubEvent {
   return { source: "herdr:local", kind: "agent.transition", at: T0, data: {}, ...over };
@@ -43,7 +43,7 @@ describe("store: Items", () => {
     const b = item({ id: "b", status: "idle" });
     store.replaceItems("herdr:local", "agent", [a, b]);
 
-    expect(store.items.list()).toEqual([a, b].map(unreported));
+    expect(store.items.list()).toEqual([a, b].map((i) => unreported(i)));
   });
 
   it("replaces the whole set for one Source and type, leaving other sets alone", () => {
@@ -130,6 +130,52 @@ describe("store: Items", () => {
     ])("takes the incoming time when %s changed", (_what, over) => {
       expect(resend(over)).toBe(T1);
     });
+  });
+});
+
+describe("store: firstSeenAt", () => {
+  let store: Store;
+  let clock: string;
+  const firstSeen = (id = "term_a") => store.items.list().find((i) => i.id === id)?.firstSeenAt;
+
+  beforeEach(() => {
+    clock = T0;
+    store = openStore(":memory:", { now: () => new Date(clock) });
+  });
+  afterEach(() => store.close());
+
+  it("is when the store first held the Item, on its own clock", () => {
+    store.replaceItems("herdr:local", "agent", [item({ updatedAt: "2026-01-01T00:00:00.000Z" })]);
+
+    expect(firstSeen()).toBe(T0);
+  });
+
+  it("stays while the Item is in every replace, whatever else changes", () => {
+    store.replaceItems("herdr:local", "agent", [item()]);
+    clock = T1;
+
+    store.replaceItems("herdr:local", "agent", [item({ title: "fix the tests", status: "idle", updatedAt: T1 })]);
+
+    expect(firstSeen()).toBe(T0);
+  });
+
+  it("starts again for an Item that left the set and came back", () => {
+    store.replaceItems("herdr:local", "agent", [item()]);
+    store.replaceItems("herdr:local", "agent", []);
+    clock = T1;
+
+    store.replaceItems("herdr:local", "agent", [item()]);
+
+    expect(firstSeen()).toBe(T1);
+  });
+
+  it("is each Item's own", () => {
+    store.replaceItems("herdr:local", "agent", [item()]);
+    clock = T1;
+
+    store.replaceItems("herdr:local", "agent", [item(), item({ id: "term_b" })]);
+
+    expect([firstSeen("term_a"), firstSeen("term_b")]).toEqual([T0, T1]);
   });
 });
 
@@ -461,18 +507,18 @@ describe("store: on disk", () => {
 
   it("creates a missing directory and keeps Items across reopening", () => {
     const file = path.join(dir, "nested", "hub.db");
-    const first = openStore(file);
+    const first = openStore(file, { now: () => new Date(T1) });
     first.replaceItems("herdr:local", "agent", [item()]);
     first.close();
 
-    const second = openStore(file);
+    const second = openStore(file, { now: () => new Date(T1) });
     expect(second.items.list()).toEqual([unreported(item())]);
     second.close();
   });
 
   it("upgrades a store of the previous schema in place, keeping its Items", () => {
     const file = path.join(dir, "hub.db");
-    const first = openStore(file);
+    const first = openStore(file, { now: () => new Date(T1) });
     first.replaceItems("herdr:local", "agent", [item()]);
     first.close();
     const previous = new Database(file);
@@ -480,14 +526,37 @@ describe("store: on disk", () => {
     previous.pragma("user_version = 1");
     previous.close();
 
-    const upgraded = openStore(file);
+    const upgraded = openStore(file, { now: () => new Date(T1) });
     upgraded.writeMeasurements("google-health:primary", [{ metric: "steps", date: "2026-10-19", value: 3 }]);
 
     expect(upgraded.items.list()).toEqual([unreported(item())]);
     expect(upgraded.measurements.list()).toHaveLength(1);
     upgraded.close();
     const reopened = new Database(file, { readonly: true });
-    expect(reopened.pragma("user_version", { simple: true })).toBe(2);
+    expect(reopened.pragma("user_version", { simple: true })).toBe(3);
+    reopened.close();
+  });
+
+  it("upgrades a version 2 store in place, its Items first seen at the upgrade", () => {
+    const file = path.join(dir, "hub.db");
+    const previous = new Database(file);
+    previous.exec(`
+      CREATE TABLE items (
+        source TEXT NOT NULL, type TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL, title TEXT NOT NULL,
+        status TEXT NOT NULL, attention INTEGER NOT NULL, updated_at TEXT NOT NULL, data TEXT NOT NULL,
+        PRIMARY KEY (source, type, id)
+      );
+      INSERT INTO items VALUES ('herdr:local', 'agent', 'term_a', 0, 'fix the build', 'running', 0, '${T0}', '{"cwd":"/work"}');
+    `);
+    previous.pragma("user_version = 2");
+    previous.close();
+
+    const upgraded = openStore(file, { now: () => new Date(T1) });
+
+    expect(upgraded.items.list()).toEqual([unreported(item(), T1)]);
+    upgraded.close();
+    const reopened = new Database(file, { readonly: true });
+    expect(reopened.pragma("user_version", { simple: true })).toBe(3);
     reopened.close();
   });
 
@@ -499,7 +568,7 @@ describe("store: on disk", () => {
     previous.close();
 
     expect(() => openStore(file, { readOnly: true })).toThrow(
-      "schema version 1 is older than this manao reads (2); restart `manao run` to upgrade it",
+      "schema version 1 is older than this manao reads (3); restart `manao run` to upgrade it",
     );
   });
 
@@ -522,7 +591,7 @@ describe("store: on disk", () => {
       writer.replaceItems("herdr:local", "agent", [item()]);
       writer.reportHealth("herdr:local", { ok: true, at: T1, staleAfterMs: 60_000 });
 
-      expect(reader.items.list()).toEqual([{ ...item(), sourceOk: true, lastOkAt: T1 }]);
+      expect(reader.items.list()).toEqual([{ ...item(), firstSeenAt: T1, sourceOk: true, lastOkAt: T1 }]);
     });
 
     it("refuses to write", () => {

@@ -58,6 +58,7 @@ describe("paper-bot hub seam", () => {
         status: "kept",
         attention: false,
         updatedAt: T0,
+        firstSeenAt: T0,
         sourceOk: true,
         lastOkAt: T0,
         data: {
