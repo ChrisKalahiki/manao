@@ -122,9 +122,30 @@ Spec: issue `legacy-83` (tickets `legacy-84` tracer bullet with Items and Health
 - One `agent` Item per live terminal whose program reports a status (OSC 7501), keyed by its address (`t7`). Status from the program's own word, so no screen inference; Attention for blocked, done and error. `argv` and `foreground` never stored.
 - `agent.transition` Events as before, a finished cycle read from `turn`; `events.subscribe` as the nudge.
 
-## 11. Later
+## 11. Openings and Todo age
 
-GitHub (notifications, PRs awaiting review, CI), Tailscale device status, a Discord bot channel, alarms defined inside the hub (phone alarms cannot be read from outside the device), push notifications for agents that need Attention, several Herdr machines through one Adapter (herdr-core's `machine.add` and `machine/t7` addresses), one Source per machine (`herdr:<machine>`).
+Spec: issue #4 (tickets #7 `firstSeenAt`, #8 Openings in the Agenda, #9 Today view and Digest). Design: `GLOSSARY.md` (Opening, Workday).
+
+- The store keeps `firstSeenAt` on every Item (schema `user_version` 3): set when the Item first appears, kept across replaces while it is present, dropped when it is gone. Ids survive Brain-Dump's weekly carry-over, so a carried Todo keeps its age; editing its text makes a new Item. Items stored before the upgrade start at upgrade time.
+- A top-level `workday` config (`start` 09:00, `end` 18:00, `days` Monday to Friday), read by the hub, `manao mcp` and `manao digest`.
+- The shared `agenda` query gains `openings`: stretches of Today's Workday not yet past, starting no earlier than now rounded up to the quarter hour, at least 30 minutes. Accepted and tentative timed Appointments are busy; unanswered invitations and all-day ones are not; out-of-office closes the Workday for its span; focus time is not busy but marks the Openings inside it. No Calendar Source: `openings` is `null`. A Stale Calendar: Openings from the last known Appointments. Not a Workday: an empty list.
+- Today shows Openings as quiet rows in the Appointments timeline and a muted age ("3d") on Todos open two days or more, in the Weekly Note's order. The Digest gains an Openings line and the same age marker.
+- Out of scope: Openings for days other than Today, suggesting which Todo goes in which Opening, sorting Todos by age.
+
+## 12. Push
+
+Spec: issue #5 (tickets #10 keys, subscriptions and the Enable button, #11 Pushes on Attention, #12 Pushes for Unhealthy Sources, #6 verify on the phone). Design: `GLOSSARY.md` (Push), ADR 0003.
+
+- Opt-in through a top-level `push` config key; `quietHours` defaults to 22:00 to 08:00. Off, nothing is sent and the subscription routes answer 404.
+- Web Push to the installed PWA through the `web-push` package; VAPID keys generated on the hub's first start into `$XDG_DATA_HOME/manao/push-keys.json`, mode 0600. Payloads (encrypted end to end) name the Items by title and Status, with "(last known)" when Stale.
+- `POST` and `DELETE /api/push/subscription`, JSON only, behind the Host guard; the API's only writes, and they write only subscriptions. Several devices; a 404 or 410 from the push service removes a subscription, other failures are logged and not queued.
+- A Push when an Item newly raises Attention, from any Source, batched over 30s; Attention already raised at startup counts as pushed. A Push when a Source has been Unhealthy for 15 minutes, again only after it recovers and fails again. Inside quiet hours nothing is sent; at their end one summary names what still needs the user.
+- Tapping opens `/#today`; one tag per Item, so a newer Push replaces an older one. Notifications are not cleared when Attention clears. "Enable notifications" in the All view's Sources widget.
+- Out of scope: per-Source mutes, clearing notifications remotely, any channel but Web Push, actions on the notification.
+
+## 13. Later
+
+GitHub (notifications, PRs awaiting review, CI), Tailscale device status, a Discord bot channel, alarms defined inside the hub (phone alarms cannot be read from outside the device), several Herdr machines through one Adapter (herdr-core's `machine.add` and `machine/t7` addresses), one Source per machine (`herdr:<machine>`).
 
 ## Cross-cutting
 
