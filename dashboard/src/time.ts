@@ -26,6 +26,15 @@ function dateText(date: Date): string {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 }
 
+/** How long something has been open, short ("3d", "2w") and in words; null under two days, or for a time that does not parse. */
+export function openFor(since: string, now: string): { short: string; words: string } | null {
+  const days = Math.floor((Date.parse(now) - Date.parse(since)) / DAY);
+  if (!Number.isFinite(days) || days < 2) return null;
+  if (days < 7) return { short: `${days}d`, words: `open ${days} days` };
+  const weeks = Math.floor(days / 7);
+  return { short: `${weeks}w`, words: `open ${weeks} ${weeks === 1 ? "week" : "weeks"}` };
+}
+
 /** How long before the hub's `now` an ISO time was, e.g. "3 min ago". A time ahead of `now` reads "just now". */
 export function ago(then: string, now: string): string {
   const ms = Date.parse(now) - Date.parse(then);

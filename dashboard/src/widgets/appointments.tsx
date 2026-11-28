@@ -1,4 +1,4 @@
-import { fields, type StoredItem } from "../hub.js";
+import { fields, type Opening, type StoredItem } from "../hub.js";
 import { addDays, dateAt, localDate } from "../time.js";
 import { LastKnown, Widget } from "./widget.js";
 
@@ -9,7 +9,12 @@ export interface AppointmentsWidgetProps {
   now: string;
   /** Lists the Agenda's Appointments as the hub ordered them, instead of the coming week by day. */
   agenda?: boolean;
+  /** With `agenda`, the Agenda's Openings, placed among the timed Appointments by start. */
+  openings?: Opening[] | null;
 }
+
+/** One row of Today's timeline. */
+type TimelineRow = { kind: "appointment"; item: StoredItem } | { kind: "opening"; opening: Opening };
 
 /**
  * The fields of an `appointment` Item's `data` the widget shows, as the Google Calendar Adapter
@@ -54,26 +59,33 @@ const CLOCK = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-d
  * The coming week as Google Calendar holds it: one list per day, all-day entries first, then by
  * start. With `agenda`, Today's as the hub selected and ordered them, each row as the week shows it.
  */
-export function AppointmentsWidget({ appointments, now, agenda = false }: AppointmentsWidgetProps) {
+export function AppointmentsWidget({ appointments, now, agenda = false, openings = null }: AppointmentsWidgetProps) {
   const today = localDate(now);
   const span = agenda ? "today" : "this week";
+  const open = agenda ? (openings ?? []) : [];
+  // Openings come from the same Appointments, so they are as last known as those are.
+  const stale = appointments.some((item) => !item.sourceOk);
   return (
     <Widget
       name="appointments"
       title="Appointments"
-      count={count(appointments, span)}
-      empty={appointments.length === 0 ? `Nothing on the calendar ${span}.` : null}
+      count={appointments.length === 0 ? "Nothing booked" : count(appointments, span)}
+      empty={appointments.length === 0 && open.length === 0 ? `Nothing on the calendar ${span}.` : null}
     >
       <LastKnown items={appointments} now={now} />
       {agenda ? (
         <ul class="rows">
-          {appointments.map((item) => (
-            <AppointmentRow
-              key={`${item.source}/${item.id}`}
-              appointment={{ item, data: appointmentData(item.data), day: today }}
-              now={now}
-            />
-          ))}
+          {timeline(appointments, open).map((row) =>
+            row.kind === "opening" ? (
+              <OpeningRow key={`opening-${row.opening.start}`} opening={row.opening} stale={stale} />
+            ) : (
+              <AppointmentRow
+                key={`${row.item.source}/${row.item.id}`}
+                appointment={{ item: row.item, data: appointmentData(row.item.data), day: today }}
+                now={now}
+              />
+            ),
+          )}
         </ul>
       ) : (
         <ul class="appt-days">
@@ -84,6 +96,61 @@ export function AppointmentsWidget({ appointments, now, agenda = false }: Appoin
       )}
     </Widget>
   );
+}
+
+/**
+ * The Agenda's Appointments in the hub's order, each Opening placed before the first timed
+ * Appointment that starts after it; all-day ones stay first.
+ */
+function timeline(appointments: StoredItem[], openings: Opening[]): TimelineRow[] {
+  const rows: TimelineRow[] = [];
+  let next = 0;
+  const placeOpeningsUntil = (start: number) => {
+    for (let opening = openings[next]; opening && Date.parse(opening.start) <= start; opening = openings[++next]) {
+      rows.push({ kind: "opening", opening });
+    }
+  };
+  for (const item of appointments) {
+    const data = appointmentData(item.data);
+    if (!data.allDay) placeOpeningsUntil(Date.parse(data.start));
+    rows.push({ kind: "appointment", item });
+  }
+  placeOpeningsUntil(Number.POSITIVE_INFINITY);
+  return rows;
+}
+
+/** A free stretch between the day's Appointments: quiet, with how long it lasts. */
+function OpeningRow({ opening, stale }: { opening: Opening; stale: boolean }) {
+  const span = `${CLOCK.format(new Date(opening.start))}–${CLOCK.format(new Date(opening.end))}`;
+  const length = duration(opening.start, opening.end);
+  return (
+    <li
+      class="row opening"
+      data-opening="true"
+      data-focus={opening.focus}
+      data-stale={stale}
+      aria-label={`Open for ${length}, ${span}${opening.focus ? ", focus time" : ""}`}
+    >
+      <div class="row-line">
+        <span class="appt-when">{span}</span>
+        <span class="state">{`${length} open`}</span>
+      </div>
+      {opening.focus && (
+        <p class="meta appt-meta">
+          <span class="appt-kind">{QUIET_TYPES.focusTime}</span>
+        </p>
+      )}
+    </li>
+  );
+}
+
+/** "2h 30m", "1h" or "30m". */
+function duration(start: string, end: string): string {
+  const minutes = Math.round((Date.parse(end) - Date.parse(start)) / MINUTE);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${rest}m`;
+  return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
 }
 
 /** How many need the user, else how many there are `when`. */

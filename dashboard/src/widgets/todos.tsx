@@ -1,4 +1,6 @@
 import { fields, type StoredItem } from "../hub.js";
+import { openFor } from "../time.js";
+import { Time } from "./when.js";
 import { LastKnown, Widget } from "./widget.js";
 
 /** The fields of a Brain-Dump Todo's `data` the outline reads. */
@@ -99,40 +101,42 @@ export function TodosWidget({ todos, now, agenda = false }: TodosWidgetProps) {
       empty={todos.length === 0 ? (agenda ? "No open Todos." : "No Todos in this week’s Weekly Note.") : null}
     >
       <LastKnown items={todos} now={now} />
-      <Outline nodes={outline(todos)} depth={0} />
+      <Outline nodes={outline(todos)} depth={0} now={now} />
     </Widget>
   );
 }
 
-function Outline({ nodes, depth }: { nodes: OutlineNode[]; depth: number }) {
+function Outline({ nodes, depth, now }: { nodes: OutlineNode[]; depth: number; now: string }) {
   return (
     <ul class={depth === 0 ? "todo-outline" : "todo-nest"}>
       {nodes.map((node) =>
         node.kind === "group" ? (
-          <Group key={node.id} group={node} depth={depth} />
+          <Group key={node.id} group={node} depth={depth} now={now} />
         ) : (
-          <Todo key={node.item.id} node={node} depth={depth} />
+          <Todo key={node.item.id} node={node} depth={depth} now={now} />
         ),
       )}
     </ul>
   );
 }
 
-function Group({ group, depth }: { group: GroupNode; depth: number }) {
+function Group({ group, depth, now }: { group: GroupNode; depth: number; now: string }) {
   const Heading = depth === 0 ? "h3" : depth === 1 ? "h4" : depth === 2 ? "h5" : "h6";
   return (
     <li class="todo-group" aria-labelledby={group.id}>
       <Heading id={group.id} class="todo-group-name">
         {group.name}
       </Heading>
-      <Outline nodes={group.children} depth={depth + 1} />
+      <Outline nodes={group.children} depth={depth + 1} now={now} />
     </li>
   );
 }
 
-function Todo({ node, depth }: { node: TodoNode; depth: number }) {
+/** A Todo, with how long it has been open once that is two days or more, on the hub's clock. */
+function Todo({ node, depth, now }: { node: TodoNode; depth: number; now: string }) {
   const { item } = node;
   const id = `todo-${item.id}`;
+  const age = openFor(item.firstSeenAt, now);
   return (
     <li class="todo" data-status={item.status} aria-labelledby={id}>
       <div class="todo-line">
@@ -140,8 +144,16 @@ function Todo({ node, depth }: { node: TodoNode; depth: number }) {
         <span id={id} class="todo-title">
           {item.status === "dropped" ? <s>{item.title}</s> : item.title}
         </span>
+        {age && (
+          <span class="todo-age">
+            <Time at={item.firstSeenAt}>
+              <span aria-hidden="true">{age.short}</span>
+            </Time>
+            <span class="visually-hidden">{age.words}</span>
+          </span>
+        )}
       </div>
-      {node.subtodos.length > 0 && <Outline nodes={node.subtodos} depth={depth + 1} />}
+      {node.subtodos.length > 0 && <Outline nodes={node.subtodos} depth={depth + 1} now={now} />}
     </li>
   );
 }

@@ -14,10 +14,11 @@ interface TodoFixture {
   groupPath?: string[];
   line: number;
   parentId?: string;
+  firstSeenAt?: string;
 }
 
 /** A `todo` Item as `/api/items` sends it for Brain-Dump. */
-function todo({ id, title, status = "open", groupPath = [], line, parentId }: TodoFixture, healthy = true) {
+function todo({ id, title, status = "open", groupPath = [], line, parentId, firstSeenAt = NOW }: TodoFixture, healthy = true) {
   return {
     source: "brain-dump:todos",
     type: "todo",
@@ -27,6 +28,7 @@ function todo({ id, title, status = "open", groupPath = [], line, parentId }: To
     attention: false,
     updatedAt: "2026-10-19T07:00:00.000Z",
     data: { note: NOTE, groupPath, line, parentId: parentId ?? null },
+    firstSeenAt,
     sourceOk: healthy,
     lastOkAt: healthy ? NOW : "2026-10-19T06:00:00.000Z",
   };
@@ -67,6 +69,14 @@ describe("Dashboard: Todos widget", () => {
     showAll();
   });
   afterEach(resetBrowser);
+
+  it("shows how long a Todo has been open, as on Today", async () => {
+    serve([todo({ id: "c", title: "Carried", line: 4, firstSeenAt: "2026-10-12T08:00:00.000Z" })]);
+    render(<App />);
+    await widget();
+
+    expect(row("Carried").querySelector(".todo-age")?.textContent).toBe("1wopen 1 week");
+  });
 
   it("nests Todos under their Todo Groups, nested groups included, in the Weekly Note's line order", async () => {
     serve([

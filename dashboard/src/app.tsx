@@ -72,7 +72,7 @@ function TodayView({ agenda }: { agenda: AgendaResponse }) {
   return (
     <>
       <NeedsYouWidget items={agenda.attention} now={agenda.now} />
-      <AppointmentsWidget appointments={agenda.appointments} now={agenda.now} agenda />
+      <AppointmentsWidget appointments={agenda.appointments} openings={agenda.openings} now={agenda.now} agenda />
       <TodosWidget todos={agenda.todos} now={agenda.now} agenda />
     </>
   );
