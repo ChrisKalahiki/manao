@@ -347,7 +347,7 @@ describe("paper-bot hub seam", () => {
     const response = await fetch(`${hub!.apiUrl}/api/agenda`);
 
     // #then
-    expect(await response.json()).toEqual({ now: T0, attention: [], appointments: [], todos: [], staleSources: [] });
+    expect(await response.json()).toEqual({ now: T0, attention: [], appointments: [], openings: null, todos: [], staleSources: [] });
   });
 
   it("stores an empty week as no Items, Healthy", async () => {

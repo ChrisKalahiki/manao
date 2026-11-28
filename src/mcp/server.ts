@@ -5,6 +5,7 @@ import { METRIC_IDS } from "../measurement.js";
 import { paramsSchema } from "../query/params.js";
 import {
   AGENDA_PARAMS,
+  type AgendaConfig,
   agenda,
   EVENTS_PARAMS,
   ITEMS_PARAMS,
@@ -19,6 +20,7 @@ import type { StoredEvent } from "../store/events.js";
 import type { SourceHealth } from "../store/health.js";
 import type { StoredItem } from "../store/items.js";
 import type { StoredMeasurement } from "../store/measurements.js";
+import type { Opening } from "../opening.js";
 import type { Store } from "../store/store.js";
 import { type LazyStore, lazyStore } from "./store.js";
 
@@ -29,6 +31,8 @@ export interface McpOptions {
    * that cannot be read, is that call's tool error.
    */
   dbPath: () => string;
+  /** What the Agenda reads from the config; called on each `agenda` call, so what it throws is that call's tool error. */
+  agendaConfig: () => AgendaConfig;
   /** The server's clock; every result carries it as `now`. */
   now?: () => Date;
 }
@@ -80,6 +84,12 @@ const SOURCE = z.object({
   lastOkAt: z.string().nullable(),
   healthy: z.boolean(),
 } satisfies ShapeOf<SourceHealth>) satisfies z.ZodType<SourceHealth>;
+
+const OPENING = z.object({
+  start: z.string(),
+  end: z.string(),
+  focus: z.boolean(),
+} satisfies ShapeOf<Opening>) satisfies z.ZodType<Opening>;
 
 const MEASUREMENT = z.object({
   source: z.string(),
@@ -174,7 +184,8 @@ export function manaoMcp(opts: McpOptions): ManaoMcp {
           title: "Agenda",
           description:
             "What is on the user's plate Today, exactly as their dashboard's Today view shows it: attention (every Item that needs " +
-            "the user now, from any Source), appointments (Today's), todos (open ones) and staleSources (the Health of each Source " +
+            "the user now, from any Source), appointments (Today's), openings (the free stretches left in Today's Workday, focus true " +
+            "inside focus time; null when no calendar is connected), todos (open ones) and staleSources (the Health of each Source " +
             "that is not Healthy, so the Agenda may be missing what it knows). An Item may appear in attention and in its own list. " +
             "sourceOk false means the Item is Stale and shows last known state, not current state.",
           inputSchema: paramsSchema(AGENDA_PARAMS),
@@ -182,6 +193,7 @@ export function manaoMcp(opts: McpOptions): ManaoMcp {
             now: z.string(),
             attention: z.array(ITEM),
             appointments: z.array(ITEM),
+            openings: z.array(OPENING).nullable(),
             todos: z.array(ITEM),
             staleSources: z.array(SOURCE),
           }),
@@ -189,7 +201,7 @@ export function manaoMcp(opts: McpOptions): ManaoMcp {
         },
         (params) =>
           answer(
-            (s, now) => agenda(s, params, now),
+            (s, now) => agenda(s, params, now, opts.agendaConfig()),
             ({ attention, appointments, todos }) => [...attention, ...appointments, ...todos].filter((item) => !item.sourceOk),
           ),
       );

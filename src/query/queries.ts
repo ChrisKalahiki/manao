@@ -1,6 +1,7 @@
 import { APPOINTMENT_ITEM_TYPE, appointmentIsToday, appointmentTimeSchema, compareAppointments } from "../appointment.js";
 import { addDays, daysBetween, localDate } from "../local-time.js";
 import { METRIC_IDS } from "../measurement.js";
+import { type Opening, openings, plannedAppointmentSchema, type Workday } from "../opening.js";
 import type { StoredEvent } from "../store/events.js";
 import type { SourceHealth } from "../store/health.js";
 import type { StoredItem } from "../store/items.js";
@@ -67,12 +68,25 @@ export function listSources(store: Store, _params: Params<typeof SOURCES_PARAMS>
 
 export const AGENDA_PARAMS = {};
 
+/** What the Agenda takes from the config. */
+export interface AgendaConfig {
+  workday: Workday;
+  /** Whether any Source of Appointments is enabled; without one, every Workday would look free. */
+  appointments: boolean;
+}
+
 /** What is on the user's plate Today; the Today view and the `agenda` tool show exactly this. */
 export interface AgendaResult {
   /** Every Item with Attention, from any Source and of any type, Stale ones included. */
   attention: StoredItem[];
   /** Every Appointment running at any time Today, ended ones included; all-day first, then by start, then by title. */
   appointments: StoredItem[];
+  /**
+   * The Openings left in Today's Workday, in time order, from the stored
+   * Appointments (Stale ones included); none on a day outside the Workday,
+   * null when no Source of Appointments is enabled.
+   */
+  openings: Opening[] | null;
   /** Open Todos in Weekly Note line order; each keeps its group path and parent in `data`. */
   todos: StoredItem[];
   /** The Health of every Source that is not Healthy: what the Agenda may be missing. */
@@ -83,10 +97,12 @@ export interface AgendaResult {
  * The Agenda for the Today of `now`. An Item may appear in `attention` and in
  * its own list; none is left out because its Source is Stale.
  */
-export function agenda(store: Store, _params: Params<typeof AGENDA_PARAMS>, now: Date): AgendaResult {
+export function agenda(store: Store, _params: Params<typeof AGENDA_PARAMS>, now: Date, config: AgendaConfig): AgendaResult {
+  const appointments = todaysAppointments(store, now);
   return {
     attention: store.items.list({ attention: true }),
-    appointments: todaysAppointments(store, now),
+    appointments,
+    openings: config.appointments ? todaysOpenings(appointments, config.workday, now) : null,
     todos: openTodos(store),
     staleSources: store.health.list().filter((source) => !source.healthy),
   };
@@ -127,6 +143,15 @@ function todaysAppointments(store: Store, now: Date): StoredItem[] {
     })
     .sort(compareAppointments)
     .map(({ item }) => item);
+}
+
+/** An Appointment whose `data` lacks its entry type or the user's response cannot be judged busy or free, so it is left out. */
+function todaysOpenings(appointments: StoredItem[], workday: Workday, now: Date): Opening[] {
+  const planned = appointments.flatMap((item) => {
+    const read = plannedAppointmentSchema.safeParse(item.data);
+    return read.success ? [read.data] : [];
+  });
+  return openings(planned, workday, now);
 }
 
 /** Open Todos in Weekly Note line order; one without a numeric `line` goes last. */

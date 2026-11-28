@@ -3,7 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/hub/config.js";
+import { agendaConfig, loadConfig, parseConfig } from "../src/hub/config.js";
+import { DEFAULT_WORKDAY } from "../src/opening.js";
 import { type Hub, startHubFromConfig } from "../src/hub/hub.js";
 import { resolveConfigPath, resolveDbPath } from "../src/hub/paths.js";
 import { FakeHerdrCore, terminal, waitFor } from "./helpers.js";
@@ -44,6 +45,7 @@ describe("hub config", () => {
       sources: { herdr: { intervalSeconds: 5, events: true } },
       eventRetentionDays: 30,
       api: { port: 7420 },
+      workday: { start: "09:00", end: "18:00", days: ["mon", "tue", "wed", "thu", "fri"] },
     });
     hub = await start(path.join(dir, "missing.json"));
     expect(hub.store.items.list().map((i) => [i.source, i.id])).toEqual([["herdr:local", "t1"]]);
@@ -347,6 +349,51 @@ describe("Google Health config", () => {
   });
 });
 
+describe("Workday config", () => {
+  const workday = (value: unknown) => parseConfig({ workday: value }).workday;
+
+  it("reads every Workday option", () => {
+    expect(workday({ start: "07:30", end: "15:00", days: ["sat", "sun"] })).toEqual({
+      start: "07:30",
+      end: "15:00",
+      days: ["sat", "sun"],
+    });
+  });
+
+  it("fills in what is left out", () => {
+    expect(workday({ end: "17:00" })).toEqual({ start: "09:00", end: "17:00", days: ["mon", "tue", "wed", "thu", "fri"] });
+  });
+
+  it.each([
+    ["start", "9:00", /workday.start must be a time of day as HH:MM/],
+    ["start", "24:00", /workday.start must be a time of day as HH:MM/],
+    ["end", "18:60", /workday.end must be a time of day as HH:MM/],
+    ["end", 18, /workday.end must be a time of day as HH:MM/],
+    ["days", [], /workday.days must be a non-empty list of distinct days/],
+    ["days", ["mon", "mon"], /workday.days must be a non-empty list of distinct days/],
+    ["days", ["monday"], /workday.days must be a non-empty list of distinct days/],
+    ["hours", 8, /workday.hours is not a known option/],
+  ])("rejects workday.%s=%j, naming the field", (field, value, error) => {
+    expect(() => workday({ [field]: value })).toThrow(error);
+  });
+
+  it("rejects a Workday that ends before it starts", () => {
+    expect(() => workday({ start: "18:00", end: "09:00" })).toThrow("workday.end must be after workday.start");
+  });
+});
+
+describe("Agenda config", () => {
+  it("passes the Workday on, and whether any Source of Appointments is enabled", () => {
+    const google = { client: "~/secrets/google.client.json" };
+
+    expect(agendaConfig(parseConfig({}))).toEqual({ workday: DEFAULT_WORKDAY, appointments: false });
+    expect(agendaConfig(parseConfig({ google, sources: { googleCalendar: {} } }))).toEqual({
+      workday: DEFAULT_WORKDAY,
+      appointments: true,
+    });
+  });
+});
+
 describe("config.example.json", () => {
   it("is a valid config that spells out every option", () => {
     const example = loadConfig(fileURLToPath(new URL("../config.example.json", import.meta.url)));
@@ -362,6 +409,7 @@ describe("config.example.json", () => {
       google: { client: path.join(os.homedir(), ".config/manao/google.client.json") },
       eventRetentionDays: 30,
       api: { port: 7420 },
+      workday: { start: "09:00", end: "18:00", days: ["mon", "tue", "wed", "thu", "fri"] },
     });
   });
 });
