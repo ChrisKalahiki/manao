@@ -17,6 +17,7 @@ import {
   writeClientFile,
 } from "./google-helper.js";
 import { MemorySink } from "./helpers.js";
+import { FakePushService, fakeDevice } from "./push-helper.js";
 
 const SOURCE = "google-calendar:primary";
 const local = (day: number, hour: number, minute = 0) => new Date(2026, 9, day, hour, minute);
@@ -562,6 +563,40 @@ describe("Google Calendar hub seam", () => {
       await tickAt(local(21, 10, 15));
       expect(seen()).toEqual([["ended", false]]);
       expect(eventReads()).toBe(1);
+    });
+
+    it("sends one Push when an Appointment reaches its 15-minute mark", async () => {
+      // #given
+      await connect();
+      fake.entries.set(PRIMARY_ID, [timed("Standup", local(21, 10), local(21, 10, 15))]);
+      // Fetched at 9:40, so the Source is still Healthy at the 15-minute mark.
+      clock = local(21, 9, 40);
+      const service = await new FakePushService().listen();
+      const phone = fakeDevice(service.endpoint("/phone"));
+      const config = parseConfig({ google: { client: clientFile }, sources: { googleCalendar: {} }, api: false });
+      hub = await startHub({
+        dbPath: path.join(dir, "hub.db"),
+        adapters: createAdapters(config, () => clock, { googleEndpoints: fake.endpoints, googleTimeoutMs: 500 }),
+        eventRetentionDays: 30,
+        push: { quietHours: { start: "22:00", end: "08:00" } },
+        pushKeysFile: path.join(dir, "push-keys.json"),
+        now: () => clock,
+        log: () => {},
+      });
+      hub.store.pushSubscriptions.add(phone.subscription);
+
+      // #when
+      await tickAt(local(21, 9, 45));
+      await tickAt(local(21, 9, 46));
+      await tickAt(local(21, 9, 50));
+      await hub.stop();
+      hub = undefined;
+      await service.close();
+
+      // #then
+      expect(service.received.map((push) => JSON.parse(phone.decrypt(push.body)))).toEqual([
+        { title: "Needs you", body: "Standup: starts 10:00", tag: "manao:item:google-calendar:primary:appointment:primary:Standup" },
+      ]);
     });
 
     it("moves updatedAt only on a tick that changes something", async () => {

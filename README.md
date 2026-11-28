@@ -216,7 +216,9 @@ The hub can send notifications to your phone (or any browser that installed the 
 2. Open the dashboard over `https://…ts.net` (notifications, like the install, need HTTPS) and go to **All**. At the bottom of Sources, tap **Turn on notifications** and allow them. A "Notifications are on" notification arrives.
 3. **Turn off notifications** in the same place stops them for that device.
 
-Notifications travel through your browser's push service (Google's, for Chrome), so they arrive while the phone is off the tailnet. The content is encrypted end to end: the push service sees only when one was sent (ADR 0003). Tapping one opens Today. For now the hub sends only that confirmation; notifications for what needs you come next.
+Notifications travel through your browser's push service (Google's, for Chrome), so they arrive while the phone is off the tailnet. The content is encrypted end to end: the push service sees only when one was sent (ADR 0003). Tapping one opens Today.
+
+The hub sends one when something newly needs you, from any Source: an agent blocked or finished, an Appointment 15 minutes before it starts. Whatever rises within 30 seconds arrives as one notification ("2 things need you"); what already needed you when the hub started is not sent again, and something that stops needing you before the notification goes out is left out. Inside quiet hours nothing is sent; when they end, one notification names whatever that rose during them still needs you.
 
 For UI work, `bun run dev:dashboard` runs Vite's dev server with `/api` proxied to a running hub (`MANAO_API`, default `http://127.0.0.1:7420`); it does not install the service worker.
 

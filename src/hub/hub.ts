@@ -1,8 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { type Api, startApi } from "../api/server.js";
-import type { SourceAdapter } from "../core/types.js";
+import type { ItemSink, SourceAdapter } from "../core/types.js";
 import { DEFAULT_WORKDAY } from "../opening.js";
 import { loadPushKeys } from "../push/keys.js";
+import { type AttentionNotifier, createAttentionNotifier } from "../push/notifier.js";
 import { createPusher, type Pusher } from "../push/pusher.js";
 import type { AgendaConfig } from "../query/queries.js";
 import { openStore, type Store } from "../store/store.js";
@@ -30,6 +31,8 @@ export interface HubOptions {
   push?: PushConfig;
   /** Where the Push keys live; defaults to `resolvePushKeysPath()`. */
   pushKeysFile?: string;
+  /** How long Attention rises gather into one Push; default 30 seconds. Tests shorten it. */
+  pushBatchMs?: number;
   /** The clock for the store and every Adapter. */
   now?: () => Date;
   log?: (line: string) => void;
@@ -66,10 +69,12 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
 
   const started: SourceAdapter[] = [];
   let api: Api | undefined;
+  let notifier: AttentionNotifier | undefined;
   const stop = async () => {
     await api?.close();
     clearInterval(pruneTimer);
     await Promise.all(started.map((a) => a.stop()));
+    await notifier?.stop();
     store.close();
   };
 
@@ -78,9 +83,14 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
     if (opts.push) {
       const keys = await loadPushKeys(opts.pushKeysFile ?? resolvePushKeysPath());
       pusher = createPusher({ store, keys, log });
+      notifier = createAttentionNotifier(
+        { pusher, items: store.items, quietHours: opts.push.quietHours, now, log, batchMs: opts.pushBatchMs },
+        store.items.list(),
+      );
     }
+    const sink = notifier ? notifyingSink(store, notifier) : store;
     for (const adapter of opts.adapters) {
-      await adapter.start(store, {
+      await adapter.start(sink, {
         items: store.items.list().filter((item) => item.source === adapter.id),
         latestMeasurementDate: store.measurements.latestDate(adapter.id),
         latestEvents: store.events.latestOfEachKind(adapter.id),
@@ -99,6 +109,19 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
   }
 
   return { store, apiUrl: api?.url ?? null, pusher, stop };
+}
+
+/** The store as Adapters write to it, telling the notifier of each Items write that succeeded. */
+function notifyingSink(store: Store, notifier: AttentionNotifier): ItemSink {
+  return {
+    replaceItems(source, type, items) {
+      store.replaceItems(source, type, items);
+      notifier.written(source, type, items);
+    },
+    emitEvents: (events) => store.emitEvents(events),
+    reportHealth: (source, health) => store.reportHealth(source, health),
+    writeMeasurements: (source, measurements) => store.writeMeasurements(source, measurements),
+  };
 }
 
 /** Starts the hub `config` describes: one Adapter per enabled Source, all on the hub's clock. */
