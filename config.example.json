@@ -12,6 +12,16 @@
     "port": 7420
   },
 
+  "//workday": "The hours you plan work in, in the system time zone. The Agenda finds Today's Openings (free stretches of at least 30 minutes, not yet past) inside it, from your calendar's Appointments; days not listed have none.",
+  "workday": {
+    "//start": "HH:MM, 24-hour. Default 09:00.",
+    "start": "09:00",
+    "//end": "HH:MM, 24-hour, after start. Default 18:00.",
+    "end": "18:00",
+    "//days": "Which days have a Workday: any of sun, mon, tue, wed, thu, fri, sat. Default Monday to Friday.",
+    "days": ["mon", "tue", "wed", "thu", "fri"]
+  },
+
   "//sources": "Each key is one enabled Source; leave a Source out to turn it off. Leaving out \"sources\" entirely enables Herdr with its defaults.",
   "sources": {
     "herdr": {

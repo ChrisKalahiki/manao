@@ -16,6 +16,7 @@ describe("package exports", () => {
       "READ_ONLY_METHODS",
       "ReadOnlyViolationError",
       "TRANSITION_EVENT_KIND",
+      "agendaConfig",
       "assertReadOnly",
       "createAdapters",
       "loadConfig",

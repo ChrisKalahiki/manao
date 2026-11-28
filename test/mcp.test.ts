@@ -9,7 +9,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { startApi } from "../src/api/server.js";
 import type { HubItem } from "../src/core/types.js";
 import { type ManaoMcp, manaoMcp } from "../src/mcp/server.js";
+import { DEFAULT_WORKDAY } from "../src/opening.js";
 import { PaperBotAdapter } from "../src/paper-bot/adapter.js";
+import type { AgendaConfig } from "../src/query/queries.js";
 import { openStore, type Store } from "../src/store/store.js";
 import { buildDist } from "./helpers.js";
 import { fakePaperBot, T0 as PAPER_T0 } from "./paper-bot-helper.js";
@@ -37,6 +39,8 @@ class Harness {
   clock = new Date(T0);
   /** How the server finds the store; a test replaces it to stand in for a config that cannot be read. */
   dbPathOf: () => string = () => this.dbPath;
+  /** What the Agenda reads from the config: the default Workday, with a calendar connected. */
+  agendaConfig: AgendaConfig = { workday: DEFAULT_WORKDAY, appointments: true };
   private readonly now = () => this.clock;
   private hub?: Store;
   private mcp?: ManaoMcp;
@@ -55,7 +59,7 @@ class Harness {
 
   async connect(): Promise<Client> {
     if (this.client) return this.client;
-    const mcp = manaoMcp({ dbPath: () => this.dbPathOf(), now: this.now });
+    const mcp = manaoMcp({ dbPath: () => this.dbPathOf(), agendaConfig: () => this.agendaConfig, now: this.now });
     this.mcp = mcp;
     this.handler = createMcpHandler(() => mcp.newServer());
     const handler = this.handler;
@@ -442,7 +446,14 @@ describe("MCP: agenda", () => {
   afterEach(() => h.close());
 
   it("returns the same Agenda as GET /api/agenda for the same store and clock", async () => {
-    const api = await startApi({ store: h.writer(), port: 0, now: () => h.clock, dashboardDir: h.dir, log: () => {} });
+    const api = await startApi({
+      store: h.writer(),
+      port: 0,
+      now: () => h.clock,
+      agendaConfig: h.agendaConfig,
+      dashboardDir: h.dir,
+      log: () => {},
+    });
     try {
       const endpoint = await (await fetch(`${api.url}/api/agenda`)).json();
 
@@ -463,6 +474,40 @@ describe("MCP: agenda", () => {
     } finally {
       await api.close();
     }
+  });
+
+  it("returns the Openings left in Today's Workday around Today's Appointments", async () => {
+    const local = (hour: number) => new Date(2026, 9, 19, hour).toISOString();
+    h.clock = new Date(2026, 9, 19, 7);
+    h.writer().replaceItems(calendar, "appointment", [
+      {
+        source: calendar,
+        type: "appointment",
+        id: "review",
+        title: "Review",
+        status: "upcoming",
+        attention: false,
+        updatedAt: T0,
+        data: { allDay: false, start: local(10), end: local(12), eventType: "default", response: "accepted" },
+      },
+    ]);
+
+    const result = await h.call("agenda");
+
+    expect(result.structuredContent).toMatchObject({
+      openings: [
+        { start: local(9), end: local(10), focus: false },
+        { start: local(12), end: local(18), focus: false },
+      ],
+    });
+  });
+
+  it("returns null Openings when no Source of Appointments is enabled", async () => {
+    h.agendaConfig = { workday: DEFAULT_WORKDAY, appointments: false };
+
+    const result = await h.call("agenda");
+
+    expect(result.structuredContent).toMatchObject({ openings: null });
   });
 
   it("starts its text with the Stale warning naming each Source that is not Healthy", async () => {
@@ -490,7 +535,7 @@ describe("MCP: agenda", () => {
         name: "agenda",
         annotations: expect.objectContaining({ readOnlyHint: true }),
         inputSchema: expect.objectContaining({ type: "object" }),
-        outputSchema: expect.objectContaining({ required: ["now", "attention", "appointments", "todos", "staleSources"] }),
+        outputSchema: expect.objectContaining({ required: ["now", "attention", "appointments", "openings", "todos", "staleSources"] }),
       }),
     );
   });
@@ -526,11 +571,21 @@ describe("MCP: paper-bot's Picks", () => {
   });
 
   it("keeps the Picks out of agenda", async () => {
+    // #given
+    h.agendaConfig = { workday: DEFAULT_WORKDAY, appointments: false };
+
     // #when
     const result = await h.call("agenda");
 
     // #then
-    expect(result.structuredContent).toEqual({ now: PAPER_T0, attention: [], appointments: [], todos: [], staleSources: [] });
+    expect(result.structuredContent).toEqual({
+      now: PAPER_T0,
+      attention: [],
+      appointments: [],
+      openings: null,
+      todos: [],
+      staleSources: [],
+    });
   });
 });
 
@@ -556,7 +611,14 @@ describe("MCP: list_measurements", () => {
     ["no arguments", {}, "", ["2026-10-18", "2026-10-19"]],
     ["a range", { metric: "steps", from: "2026-10-12", to: "2026-10-18" }, "?metric=steps&from=2026-10-12&to=2026-10-18", ["2026-10-12", "2026-10-18"]],
   ])("returns the same body as GET /api/measurements for %s", async (_name, args, query, dates) => {
-    const api = await startApi({ store: h.writer(), port: 0, now: () => h.clock, dashboardDir: h.dir, log: () => {} });
+    const api = await startApi({
+      store: h.writer(),
+      port: 0,
+      now: () => h.clock,
+      agendaConfig: h.agendaConfig,
+      dashboardDir: h.dir,
+      log: () => {},
+    });
     try {
       const endpoint = await (await fetch(`${api.url}/api/measurements${query}`)).json();
 

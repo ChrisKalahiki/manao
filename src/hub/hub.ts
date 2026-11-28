@@ -1,9 +1,11 @@
 import { fileURLToPath } from "node:url";
 import { type Api, startApi } from "../api/server.js";
 import type { SourceAdapter } from "../core/types.js";
+import { DEFAULT_WORKDAY } from "../opening.js";
+import type { AgendaConfig } from "../query/queries.js";
 import { openStore, type Store } from "../store/store.js";
 import { DAY_MS } from "../store/upkeep.js";
-import { type AdapterEnvironment, type ApiConfig, createAdapters, type HubConfig } from "./config.js";
+import { type AdapterEnvironment, type ApiConfig, agendaConfig, createAdapters, type HubConfig } from "./config.js";
 
 /** Vite builds the dashboard into dist/dashboard, beside the built hub's dist/hub. */
 const DEFAULT_DASHBOARD_DIR = fileURLToPath(new URL("../dashboard", import.meta.url));
@@ -17,6 +19,8 @@ export interface HubOptions {
   eventRetentionDays: number;
   /** Started after the Adapters; left out or `false` runs no API. */
   api?: ApiConfig | false;
+  /** What the API's Agenda reads from the config; by default the default Workday and no Source of Appointments. */
+  agendaConfig?: AgendaConfig;
   /** The built dashboard the API serves; defaults to the one built next to the hub. */
   dashboardDir?: string;
   /** The clock for the store and every Adapter. */
@@ -68,7 +72,8 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
     }
     if (opts.api) {
       const dashboardDir = opts.dashboardDir ?? DEFAULT_DASHBOARD_DIR;
-      api = await startApi({ store, port: opts.api.port, now, dashboardDir, log });
+      const agenda = opts.agendaConfig ?? { workday: DEFAULT_WORKDAY, appointments: false };
+      api = await startApi({ store, port: opts.api.port, now, agendaConfig: agenda, dashboardDir, log });
     }
   } catch (err) {
     await stop();
@@ -86,5 +91,6 @@ export function startHubFromConfig(config: HubConfig, opts: ConfiguredHubOptions
     adapters: createAdapters(config, opts.now, { googleEndpoints, googleTimeoutMs }),
     eventRetentionDays: config.eventRetentionDays,
     api: config.api,
+    agendaConfig: agendaConfig(config),
   });
 }

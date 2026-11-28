@@ -6,11 +6,13 @@ import type { HubItem } from "../src/core/types.js";
 import { digestFromStore } from "../src/digest/digest.js";
 import { addDays } from "../src/local-time.js";
 import type { Measurement } from "../src/measurement.js";
+import { DEFAULT_WORKDAY } from "../src/opening.js";
 import { openStore, type Store } from "../src/store/store.js";
 
 /** Local times on Tuesday 10 November 2026, so every assertion holds in any system zone. */
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 10, day, hour, minute);
 const NOW = at(10, 6);
+const AGENDA_CONFIG = { workday: DEFAULT_WORKDAY, appointments: true };
 const TODAY = "2026-11-10";
 const HOUR = 3_600_000;
 
@@ -56,7 +58,7 @@ describe("the daily digest", () => {
   });
 
   const healthy = (source: string, staleAfterMs = HOUR) => hub.reportHealth(source, { ok: true, at: NOW.toISOString(), staleAfterMs });
-  const digest = () => digestFromStore(dbPath, NOW);
+  const digest = () => digestFromStore(dbPath, NOW, AGENDA_CONFIG);
   const section = (title: string) => {
     const text = digest();
     const start = text.indexOf(`## ${title}\n`);
@@ -220,6 +222,6 @@ describe("the daily digest", () => {
   });
 
   it("names the path when there is no store", () => {
-    expect(() => digestFromStore(path.join(dir, "missing.db"), NOW)).toThrow(`no store at ${path.join(dir, "missing.db")}`);
+    expect(() => digestFromStore(path.join(dir, "missing.db"), NOW, AGENDA_CONFIG)).toThrow(`no store at ${path.join(dir, "missing.db")}`);
   });
 });
