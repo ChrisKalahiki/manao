@@ -187,6 +187,29 @@ describe("Brain-Dump hub seam", () => {
     ).toEqual(first.map((item) => item.id).sort());
   });
 
+  it("keeps a Todo carried into next week's Weekly Note first seen when it was, through the API", async () => {
+    await start({ intervalSeconds: 0.05 }, { port: 0 });
+    const nextMonday = new Date(2026, 9, 26, 8);
+    const ship = todosFixture.todos[0]!;
+    writeFileSync(
+      fake.fixture,
+      JSON.stringify({
+        ...todosFixture,
+        note: "Research/Weekly Meetings/10-26-26 Weekly Update.md",
+        todos: [ship, { text: "Write", state: "open", groupPath: ["Work"], parentIndex: null, line: 6 }],
+      }),
+    );
+    clock = nextMonday;
+    await waitFor(() => hub!.store.items.list({ type: "todo" }).some((item) => item.title === "Write"));
+
+    const response = await fetch(`${hub!.apiUrl}/api/items?type=todo`);
+
+    expect((await response.json()).items.map((item: { title: string; firstSeenAt: string }) => [item.title, item.firstSeenAt])).toEqual([
+      ["Ship", T0],
+      ["Write", nextMonday.toISOString()],
+    ]);
+  });
+
   it.each([
     ["fail", "exited with code 7: fixture command failed"],
     ["garbage", "unparseable output (not JSON)"],

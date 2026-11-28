@@ -160,7 +160,7 @@ curl -s 'localhost:7420/api/items?type=agent&attention=true' # agents that need 
 curl -s localhost:7420/api/sources                          # how each Source is doing
 ```
 
-`GET /api/items` returns `{ now, items }`. `now` is the hub's clock, so "3 minutes ago" is computed against the hub, not the phone. Every Item carries `sourceOk` (false means Stale: its Source is not Healthy) and `lastOkAt`. Optional filters: `type`, `status`, `attention` (`true` or `false`).
+`GET /api/items` returns `{ now, items }`. `now` is the hub's clock, so "3 minutes ago" is computed against the hub, not the phone. Every Item carries `sourceOk` (false means Stale: its Source is not Healthy), `lastOkAt`, and `firstSeenAt`: when the hub first held it, kept for as long as its Source keeps sending it (a Todo carried into next week's Weekly Note keeps it; one whose text is edited starts again). Optional filters: `type`, `status`, `attention` (`true` or `false`).
 
 ```
 curl -s 'localhost:7420/api/events?after=0&limit=100'          # the first page of Events
@@ -254,7 +254,7 @@ claude mcp add manao -- ssh -o BatchMode=yes <hub-host> /path/to/node /path/to/m
 
 Tools (each marked `readOnlyHint`, so a client can run it without asking):
 
-- `list_items`: optional `type`, `status`, `attention` (a boolean). Returns `{ now, items }`, each Item with `sourceOk` and `lastOkAt`, the same as `GET /api/items`.
+- `list_items`: optional `type`, `status`, `attention` (a boolean). Returns `{ now, items }`, each Item with `sourceOk`, `lastOkAt` and `firstSeenAt`, the same as `GET /api/items`.
 - `list_events`: `after` (an Event id, default 0) with `limit` (1 to 500), or `since` (ISO 8601) alone. Returns `{ now, events, next, more }` with the same rules as `GET /api/events`, except that `limit` defaults to 25, not 100: Claude Code cuts tool output beyond about 11k characters, and a smaller page arrives whole. Pass `next` as `after` until `more` is false.
 - `list_sources`: no arguments. Returns `{ now, sources }`, each Source that has reported with its latest Health, `lastOkAt` (its last success) and `healthy`, the same as `GET /api/sources`. Use it to answer "is the hub working".
 - `agenda`: no arguments. Returns `{ now, attention, appointments, openings, todos, staleSources }`, the same as `GET /api/agenda` and exactly what the dashboard's Today view shows. Use it to answer "what is on my plate today" or "what needs me".

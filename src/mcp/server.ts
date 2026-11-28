@@ -59,6 +59,7 @@ const ITEM = z.object({
   attention: z.boolean(),
   updatedAt: z.string(),
   data: z.unknown(),
+  firstSeenAt: z.string(),
   sourceOk: z.boolean(),
   lastOkAt: z.string().nullable(),
 } satisfies ShapeOf<StoredItem>) satisfies z.ZodType<StoredItem>;
