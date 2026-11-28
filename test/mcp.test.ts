@@ -141,14 +141,14 @@ describe("MCP: opening the store", () => {
   it("returns a tool error naming the path for a store newer than it reads", async () => {
     h.writer().close();
     const newer = new Database(h.dbPath);
-    newer.pragma("user_version = 4");
+    newer.pragma("user_version = 5");
     newer.close();
 
     const result = await h.call("list_items");
 
     expect(result).toMatchObject({
       isError: true,
-      content: [{ type: "text", text: expect.stringContaining(`cannot read the store at ${h.dbPath}: schema version 4 is newer than this manao reads (3)`) }],
+      content: [{ type: "text", text: expect.stringContaining(`cannot read the store at ${h.dbPath}: schema version 5 is newer than this manao reads (4)`) }],
     });
   });
 });

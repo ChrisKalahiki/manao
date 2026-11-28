@@ -2,10 +2,13 @@ import { fileURLToPath } from "node:url";
 import { type Api, startApi } from "../api/server.js";
 import type { SourceAdapter } from "../core/types.js";
 import { DEFAULT_WORKDAY } from "../opening.js";
+import { loadPushKeys } from "../push/keys.js";
+import { createPusher, type Pusher } from "../push/pusher.js";
 import type { AgendaConfig } from "../query/queries.js";
 import { openStore, type Store } from "../store/store.js";
 import { DAY_MS } from "../store/upkeep.js";
-import { type AdapterEnvironment, type ApiConfig, agendaConfig, createAdapters, type HubConfig } from "./config.js";
+import { type AdapterEnvironment, type ApiConfig, agendaConfig, createAdapters, type HubConfig, type PushConfig } from "./config.js";
+import { resolvePushKeysPath } from "./paths.js";
 
 /** Vite builds the dashboard into dist/dashboard, beside the built hub's dist/hub. */
 const DEFAULT_DASHBOARD_DIR = fileURLToPath(new URL("../dashboard", import.meta.url));
@@ -23,23 +26,32 @@ export interface HubOptions {
   agendaConfig?: AgendaConfig;
   /** The built dashboard the API serves; defaults to the one built next to the hub. */
   dashboardDir?: string;
+  /** Left out, the hub sends no Push and the API has no push routes. */
+  push?: PushConfig;
+  /** Where the Push keys live; defaults to `resolvePushKeysPath()`. */
+  pushKeysFile?: string;
   /** The clock for the store and every Adapter. */
   now?: () => Date;
   log?: (line: string) => void;
 }
 
-export type ConfiguredHubOptions = Pick<HubOptions, "dbPath" | "dashboardDir" | "now" | "log"> & AdapterEnvironment;
+export type ConfiguredHubOptions = Pick<HubOptions, "dbPath" | "dashboardDir" | "pushKeysFile" | "now" | "log"> & AdapterEnvironment;
 
 /** The single writer (ADR 0001): owns the store and every Adapter feeding it. */
 export interface Hub {
   readonly store: Store;
   /** Where the API listens, e.g. `http://127.0.0.1:7420`; null when it is off. */
   readonly apiUrl: string | null;
+  /** Sends Pushes to the subscribed devices; null when `push` is off. */
+  readonly pusher: Pusher | null;
   /** Closes the API, stops pruning and every Adapter, then closes the store. */
   stop(): Promise<void>;
 }
 
-/** If an Adapter or the API fails to start, stops what already started, closes the store and rethrows. */
+/**
+ * If the Push keys cannot be read, an Adapter or the API fails to start,
+ * stops what already started, closes the store and rethrows.
+ */
 export async function startHub(opts: HubOptions): Promise<Hub> {
   const log = opts.log ?? console.log;
   const now = opts.now ?? (() => new Date());
@@ -61,7 +73,12 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
     store.close();
   };
 
+  let pusher: Pusher | null = null;
   try {
+    if (opts.push) {
+      const keys = await loadPushKeys(opts.pushKeysFile ?? resolvePushKeysPath());
+      pusher = createPusher({ store, keys, log });
+    }
     for (const adapter of opts.adapters) {
       await adapter.start(store, {
         items: store.items.list().filter((item) => item.source === adapter.id),
@@ -73,14 +90,15 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
     if (opts.api) {
       const dashboardDir = opts.dashboardDir ?? DEFAULT_DASHBOARD_DIR;
       const agenda = opts.agendaConfig ?? { workday: DEFAULT_WORKDAY, appointments: false };
-      api = await startApi({ store, port: opts.api.port, now, agendaConfig: agenda, dashboardDir, log });
+      const push = pusher ? { publicKey: pusher.publicKey, pusher } : undefined;
+      api = await startApi({ store, port: opts.api.port, now, agendaConfig: agenda, dashboardDir, push, log });
     }
   } catch (err) {
     await stop();
     throw err;
   }
 
-  return { store, apiUrl: api?.url ?? null, stop };
+  return { store, apiUrl: api?.url ?? null, pusher, stop };
 }
 
 /** Starts the hub `config` describes: one Adapter per enabled Source, all on the hub's clock. */
@@ -92,5 +110,6 @@ export function startHubFromConfig(config: HubConfig, opts: ConfiguredHubOptions
     eventRetentionDays: config.eventRetentionDays,
     api: config.api,
     agendaConfig: agendaConfig(config),
+    push: config.push,
   });
 }

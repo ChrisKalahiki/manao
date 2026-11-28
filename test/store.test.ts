@@ -498,6 +498,60 @@ describe("store: upkeep", () => {
   });
 });
 
+describe("store: push subscriptions", () => {
+  const subscription = (endpoint: string, p256dh = "key-1", auth = "auth-1") => ({ endpoint, keys: { p256dh, auth } });
+
+  it("keeps each device's subscription, oldest first, with when it was added", () => {
+    // #given
+    let now = T0;
+    const store = openStore(":memory:", { now: () => new Date(now) });
+
+    // #when
+    const added = [store.pushSubscriptions.add(subscription("https://push.example/b"))];
+    now = T1;
+    added.push(store.pushSubscriptions.add(subscription("https://push.example/a")));
+
+    // #then
+    expect(added).toEqual([true, true]);
+    expect(store.pushSubscriptions.list()).toEqual([
+      { ...subscription("https://push.example/b"), createdAt: T0 },
+      { ...subscription("https://push.example/a"), createdAt: T1 },
+    ]);
+  });
+
+  it("replaces the keys of a subscription added again, keeping when it was first added", () => {
+    let now = T0;
+    const store = openStore(":memory:", { now: () => new Date(now) });
+    store.pushSubscriptions.add(subscription("https://push.example/a"));
+
+    now = T1;
+    const isNew = store.pushSubscriptions.add(subscription("https://push.example/a", "key-2", "auth-2"));
+
+    expect(isNew).toBe(false);
+    expect(store.pushSubscriptions.list()).toEqual([{ ...subscription("https://push.example/a", "key-2", "auth-2"), createdAt: T0 }]);
+  });
+
+  it("removes a subscription by endpoint, saying whether it was there", () => {
+    const store = openStore(":memory:", { now: () => new Date(T0) });
+    store.pushSubscriptions.add(subscription("https://push.example/a"));
+
+    expect([store.pushSubscriptions.remove("https://push.example/a"), store.pushSubscriptions.remove("https://push.example/a")]).toEqual([
+      true,
+      false,
+    ]);
+    expect(store.pushSubscriptions.list()).toEqual([]);
+  });
+
+  it("keeps subscriptions when upkeep removes every Source", () => {
+    const store = openStore(":memory:", { now: () => new Date(T0) });
+    store.pushSubscriptions.add(subscription("https://push.example/a"));
+
+    store.removeSourcesExcept([]);
+
+    expect(store.pushSubscriptions.list()).toHaveLength(1);
+  });
+});
+
 describe("store: on disk", () => {
   let dir: string;
   beforeEach(() => {
@@ -533,7 +587,7 @@ describe("store: on disk", () => {
     expect(upgraded.measurements.list()).toHaveLength(1);
     upgraded.close();
     const reopened = new Database(file, { readonly: true });
-    expect(reopened.pragma("user_version", { simple: true })).toBe(3);
+    expect(reopened.pragma("user_version", { simple: true })).toBe(4);
     reopened.close();
   });
 
@@ -556,7 +610,7 @@ describe("store: on disk", () => {
     expect(upgraded.items.list()).toEqual([unreported(item(), T1)]);
     upgraded.close();
     const reopened = new Database(file, { readonly: true });
-    expect(reopened.pragma("user_version", { simple: true })).toBe(3);
+    expect(reopened.pragma("user_version", { simple: true })).toBe(4);
     reopened.close();
   });
 
@@ -568,7 +622,7 @@ describe("store: on disk", () => {
     previous.close();
 
     expect(() => openStore(file, { readOnly: true })).toThrow(
-      "schema version 1 is older than this manao reads (3); restart `manao run` to upgrade it",
+      "schema version 1 is older than this manao reads (4); restart `manao run` to upgrade it",
     );
   });
 

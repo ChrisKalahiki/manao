@@ -58,6 +58,19 @@ export interface ApiConfig {
   port: number;
 }
 
+/** The hours a Push waits for; `start` after `end` wraps past midnight. On the hub's clock in the system zone. */
+export interface QuietHours {
+  start: string;
+  end: string;
+}
+
+/** Push to the devices that turned it on (ADR 0003). */
+export interface PushConfig {
+  quietHours: QuietHours;
+}
+
+const DEFAULT_QUIET_HOURS: QuietHours = { start: "22:00", end: "08:00" };
+
 /** What the hub runs. Each key under `sources` is one enabled Source. */
 export interface HubConfig {
   sources: {
@@ -76,6 +89,8 @@ export interface HubConfig {
   dbPath?: string;
   /** Where the Agenda looks for Openings. */
   workday: Workday;
+  /** Left out, the hub sends no Push and the API has no push routes. */
+  push?: PushConfig;
 }
 
 /** A config the hub refuses to start with. The message names the field. */
@@ -91,6 +106,7 @@ const CONFIG_KEYS = Object.keys({
   api: true,
   dbPath: true,
   workday: true,
+  push: true,
 } satisfies Record<keyof HubConfig, true>);
 const SOURCES = Object.keys({
   herdr: true,
@@ -124,6 +140,8 @@ const GOOGLE_HEALTH_KEYS = Object.keys({
 const MAX_BACKFILL_DAYS = 90;
 const GOOGLE_KEYS = Object.keys({ client: true } satisfies Record<keyof GoogleConfig, true>);
 const WORKDAY_KEYS = Object.keys({ start: true, end: true, days: true } satisfies Record<keyof Workday, true>);
+const PUSH_KEYS = Object.keys({ quietHours: true } satisfies Record<keyof PushConfig, true>);
+const QUIET_HOURS_KEYS = Object.keys({ start: true, end: true } satisfies Record<keyof QuietHours, true>);
 const API_KEYS = Object.keys({ port: true } satisfies Record<keyof ApiConfig, true>);
 const DEFAULT_API_PORT = 7420;
 
@@ -172,6 +190,7 @@ export function parseConfig(raw: unknown): HubConfig {
     api: root.api === undefined ? { port: DEFAULT_API_PORT } : apiConfig(root.api),
     dbPath: optional(root.dbPath, "dbPath", absolutePath),
     workday: root.workday === undefined ? { ...DEFAULT_WORKDAY } : workdayConfig(root.workday),
+    push: root.push === undefined ? undefined : pushConfig(root.push),
   };
 }
 
@@ -233,6 +252,16 @@ function workdayConfig(raw: unknown): Workday {
   const end = optional(workday.end, "workday.end", timeOfDay) ?? DEFAULT_WORKDAY.end;
   if (end <= start) throw new ConfigError("workday.end must be after workday.start");
   return { start, end, days: optional(workday.days, "workday.days", weekdays) ?? [...DEFAULT_WORKDAY.days] };
+}
+
+function pushConfig(raw: unknown): PushConfig {
+  const push = object(raw, "push", PUSH_KEYS);
+  if (push.quietHours === undefined) return { quietHours: { ...DEFAULT_QUIET_HOURS } };
+  const quiet = object(push.quietHours, "push.quietHours", QUIET_HOURS_KEYS);
+  const start = optional(quiet.start, "push.quietHours.start", timeOfDay) ?? DEFAULT_QUIET_HOURS.start;
+  const end = optional(quiet.end, "push.quietHours.end", timeOfDay) ?? DEFAULT_QUIET_HOURS.end;
+  if (start === end) throw new ConfigError("push.quietHours.start and push.quietHours.end must differ");
+  return { quietHours: { start, end } };
 }
 
 function apiConfig(raw: unknown): ApiConfig | false {

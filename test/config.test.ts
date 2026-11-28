@@ -382,6 +382,36 @@ describe("Workday config", () => {
   });
 });
 
+describe("Push config", () => {
+  const push = (value: unknown) => parseConfig({ push: value }).push;
+
+  it("sends no Push when push is left out", () => {
+    expect(parseConfig({}).push).toBeUndefined();
+  });
+
+  it("turns Push on with quiet hours from 22:00 to 08:00 by default", () => {
+    expect(push({})).toEqual({ quietHours: { start: "22:00", end: "08:00" } });
+  });
+
+  it("reads quiet hours that wrap past midnight or stay within a day, filling in what is left out", () => {
+    expect(push({ quietHours: { start: "23:30", end: "06:45" } })).toEqual({ quietHours: { start: "23:30", end: "06:45" } });
+    expect(push({ quietHours: { start: "12:00", end: "13:00" } })).toEqual({ quietHours: { start: "12:00", end: "13:00" } });
+    expect(push({ quietHours: { end: "07:00" } })).toEqual({ quietHours: { start: "22:00", end: "07:00" } });
+  });
+
+  it.each([
+    [true, /push must be an object/],
+    [{ quietHours: false }, /push.quietHours must be an object/],
+    [{ quietHours: { start: "10pm" } }, /push.quietHours.start must be a time of day as HH:MM/],
+    [{ quietHours: { end: "24:00" } }, /push.quietHours.end must be a time of day as HH:MM/],
+    [{ quietHours: { start: "08:00", end: "08:00" } }, /push.quietHours.start and push.quietHours.end must differ/],
+    [{ quietHours: { length: 8 } }, /push.quietHours.length is not a known option/],
+    [{ topic: "x" }, /push.topic is not a known option/],
+  ])("rejects push=%j, naming the field", (value, error) => {
+    expect(() => push(value)).toThrow(error);
+  });
+});
+
 describe("Agenda config", () => {
   it("passes the Workday on, and whether any Source of Appointments is enabled", () => {
     const google = { client: "~/secrets/google.client.json" };
@@ -410,6 +440,7 @@ describe("config.example.json", () => {
       eventRetentionDays: 30,
       api: { port: 7420 },
       workday: { start: "09:00", end: "18:00", days: ["mon", "tue", "wed", "thu", "fri"] },
+      push: { quietHours: { start: "22:00", end: "08:00" } },
     });
   });
 });
