@@ -286,6 +286,20 @@ p {
   font-weight: 500;
 }
 
+/* An Opening's default mark, a dashed rule in faint ink, placed here for the same reason. */
+.opening .state {
+  color: var(--ink-faint);
+  font: italic 400 0.875rem/1.3 var(--serif);
+}
+
+.opening .state::before {
+  width: 0.75rem;
+  height: 0;
+  border-radius: 0;
+  border-top: 1px dashed currentColor;
+  background: none;
+}
+
 .source[data-healthy="false"] .state {
   color: var(--stale);
 }
@@ -538,6 +552,19 @@ p {
   color: var(--ink-faint);
 }
 
+/* How long a Todo has been carried, set in the ledger's right margin; its line height is the title's so the two share a baseline. */
+.todo-age {
+  flex: none;
+  margin-left: auto;
+  padding-left: var(--space-2);
+  color: var(--ink-faint);
+  font-size: 0.75rem;
+  line-height: calc(0.9375rem * 1.45);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
 .last-known {
   display: flex;
   align-items: center;
@@ -669,6 +696,41 @@ p {
 .appt-join:hover,
 .appt-join:focus-visible {
   text-decoration-color: currentColor;
+}
+
+/*
+ * Openings: the blank lines of the daybook. Tighter and in faint ink, their
+ * mark a dashed rule rather than a dot (set beside the agent's default mark),
+ * so the meetings around them lead. Focus time inks the rule solid and lifts
+ * its words to soft ink. They come before the Appointment states below, which
+ * are more specific.
+ */
+
+.opening {
+  padding: var(--space-2) 0;
+}
+
+.opening .appt-when {
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+
+.opening[data-focus="true"] .state,
+.opening[data-focus="true"] .appt-kind {
+  color: var(--ink-soft);
+}
+
+.opening[data-focus="true"] .state::before {
+  border-top-style: solid;
+}
+
+.opening .appt-meta {
+  margin-top: 0;
+}
+
+.opening[data-stale="true"] .state,
+.opening[data-stale="true"] .appt-kind {
+  color: var(--ink-faint);
 }
 
 .appt[data-status="ongoing"] .state {

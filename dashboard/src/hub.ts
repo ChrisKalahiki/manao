@@ -23,6 +23,8 @@ export interface StoredItem {
   attention: boolean;
   updatedAt: string;
   data: unknown;
+  /** When the hub first held it; kept while its Source keeps sending it. */
+  firstSeenAt: string;
   /** false means the Item is Stale: render it as last known. */
   sourceOk: boolean;
   lastOkAt: string | null;
@@ -58,12 +60,21 @@ export interface MeasurementsResponse {
   measurements: StoredMeasurement[];
 }
 
+/** A free stretch of Today's Workday, between two ISO instants; `focus` inside the user's focus time. */
+export interface Opening {
+  start: string;
+  end: string;
+  focus: boolean;
+}
+
 /** `/api/agenda`: what is on the user's plate Today, already selected by the hub. */
 export interface AgendaResponse {
   now: string;
   /** Every Item with Attention, from any Source. */
   attention: StoredItem[];
   appointments: StoredItem[];
+  /** In time order; null when no calendar Source is enabled. */
+  openings: Opening[] | null;
   todos: StoredItem[];
   /** Every Source that is not Healthy. */
   staleSources: SourceHealth[];

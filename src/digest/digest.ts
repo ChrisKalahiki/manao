@@ -4,6 +4,7 @@ import { HERDR_SOURCE_ID } from "../herdr/adapter.js";
 import { AGENT_ITEM_TYPE } from "../herdr/normalize.js";
 import { addDays, localDate, startOfLocalDay } from "../local-time.js";
 import { lazyStore } from "../mcp/store.js";
+import type { Opening } from "../opening.js";
 import { PAPER_ITEM_TYPE } from "../paper.js";
 import { PAPER_BOT_SOURCE_ID } from "../paper-bot/normalize.js";
 import { type AgendaConfig, type AgendaResult, agenda, listMeasurements } from "../query/queries.js";
@@ -75,8 +76,11 @@ export function renderDigest(input: DigestInput): string {
     if (body.length > 0) lines.push("", `## ${title}`, "", ...body);
   };
   section("Needs you", capped(input.agenda.attention.map(attentionLine), MAX_ATTENTION));
-  section("Agenda", orEmpty(capped(input.agenda.appointments.map((item) => appointmentLine(item, now)), MAX_APPOINTMENTS), "Nothing on the calendar today."));
-  section("Todos", orEmpty(todoLines(input.agenda.todos), "No open Todos."));
+  section("Agenda", [
+    ...orEmpty(capped(input.agenda.appointments.map((item) => appointmentLine(item, now)), MAX_APPOINTMENTS), "Nothing on the calendar today."),
+    ...openingsLines(input.agenda.openings ?? []),
+  ]);
+  section("Todos", orEmpty(todoLines(input.agenda.todos, now), "No open Todos."));
   section("Health", healthLines(input.measurements, today));
   section("Also", alsoLines(input, today));
   return `${lines.join("\n")}\n`;
@@ -106,13 +110,29 @@ function timedSpan(start: Date, end: Date, now: Date): string {
   return endsToday ? `until ${clockTime(end)}` : "All day";
 }
 
+/** One paragraph after the Appointments, a blank line apart so Markdown does not fold it into their list; none when no Opening is left. */
+function openingsLines(openings: Opening[]): string[] {
+  if (openings.length === 0) return [];
+  const spans = openings.map((o) => `${clockTime(new Date(o.start))}–${clockTime(new Date(o.end))}${o.focus ? " (focus)" : ""}`);
+  return ["", `**Openings:** ${spans.join(", ")}`];
+}
+
+const DAY_MS = 86_400_000;
+
+/** " (3d)" or " (2w)" for a Todo the hub first held two days or more before `now`, as the dashboard marks it; else nothing. */
+function openFor(firstSeenAt: string, now: Date): string {
+  const days = Math.floor((now.getTime() - Date.parse(firstSeenAt)) / DAY_MS);
+  if (!Number.isFinite(days) || days < 2) return "";
+  return days < 7 ? ` (${days}d)` : ` (${Math.floor(days / 7)}w)`;
+}
+
 const todoDataSchema = z.object({
   groupPath: z.array(z.string()).catch([]),
   parentId: z.string().nullable().catch(null),
 });
 
 /** The Agenda's open Todos as an outline: a bold line per Todo Group, subtodos indented under an open parent. */
-function todoLines(todos: StoredItem[]): string[] {
+function todoLines(todos: StoredItem[], now: Date): string[] {
   const data = new Map(todos.map((todo) => [todo.id, todoDataSchema.parse(todo.data ?? {})]));
   const depth = (id: string): number => {
     let level = 0;
@@ -128,7 +148,7 @@ function todoLines(todos: StoredItem[]): string[] {
     const path = data.get(todo.id)?.groupPath.join(" / ") ?? "";
     const heading = path !== group && path !== "" ? [`**${oneLine(path)}**`] : [];
     if (lines.length + heading.length + 1 > MAX_TODO_LINES) break;
-    lines.push(...heading, `${"  ".repeat(depth(todo.id))}- ${oneLine(todo.title)}`);
+    lines.push(...heading, `${"  ".repeat(depth(todo.id))}- ${oneLine(todo.title)}${openFor(todo.firstSeenAt, now)}`);
     group = path;
     shown++;
   }

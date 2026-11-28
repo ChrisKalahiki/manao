@@ -16,6 +16,7 @@ function item(source: string, type: string, title: string, over: { sourceOk?: bo
     status: "needs_attention",
     attention: true,
     updatedAt: over.updatedAt ?? "2026-10-19T07:55:00.000Z",
+    firstSeenAt: "2026-10-19T07:00:00.000Z",
     data: {},
     sourceOk: over.sourceOk ?? true,
     lastOkAt: "2026-10-19T07:40:00.000Z",
@@ -133,7 +134,15 @@ describe("Dashboard: the Today view", () => {
 });
 
 /** An open Todo as the Agenda's `todos` sends it. */
-function openTodo(id: string, title: string, line: number, groupPath: string[] = [], parentId: string | null = null, sourceOk = true) {
+function openTodo(
+  id: string,
+  title: string,
+  line: number,
+  groupPath: string[] = [],
+  parentId: string | null = null,
+  sourceOk = true,
+  firstSeenAt = "2026-10-19T07:00:00.000Z",
+) {
   return {
     source: "brain-dump:todos",
     type: "todo",
@@ -143,6 +152,7 @@ function openTodo(id: string, title: string, line: number, groupPath: string[] =
     attention: false,
     updatedAt: "2026-10-19T07:00:00.000Z",
     data: { note: "Weekly/2026-W43.md", groupPath, line, parentId },
+    firstSeenAt,
     sourceOk,
     lastOkAt: sourceOk ? NOW : "2026-10-19T06:00:00.000Z",
   };
@@ -188,6 +198,28 @@ describe("Dashboard: the Today view's Todos", () => {
       "  Buy stamps",
     ]);
     expect(within(section).getByText("5 open")).toBeTruthy();
+  });
+
+  it("shows how long a Todo has been open once it is two days, measured on the hub's clock", async () => {
+    const daysAgo = (days: number) => new Date(Date.parse(NOW) - days * 86_400_000).toISOString();
+    fakeHub({
+      now: NOW,
+      agenda: {
+        todos: [
+          openTodo("f", "Fresh", 3, [], null, true, daysAgo(1.9)),
+          openTodo("c", "Carried", 4, [], null, true, daysAgo(3)),
+          openTodo("o", "Old", 5, [], null, true, daysAgo(15)),
+        ],
+      },
+    });
+    render(<App />);
+    const section = within(await todosSection());
+    const age = (title: string) => section.getByRole("listitem", { name: title }).querySelector(".todo-age");
+
+    expect((await section.findByRole("listitem", { name: "Fresh" })).querySelector(".todo-age")).toBeNull();
+    expect(age("Carried")?.textContent).toBe("3dopen 3 days");
+    expect(age("Old")?.textContent).toBe("2wopen 2 weeks");
+    expect(section.getByText("open 3 days").className).toBe("visually-hidden");
   });
 
   it("puts an open subtodo whose parent is ticked directly under its Todo Group", async () => {
@@ -348,6 +380,71 @@ describe("Dashboard: Today's Appointments", () => {
 
     expect(await (await needsYou()).findByRole("listitem", { name: "Standup" })).toBeTruthy();
     expect((await appointments()).getByRole("listitem", { name: "Standup" })).toBeTruthy();
+  });
+
+  it("puts Today's Openings between the Appointments in time order, focus time marked", async () => {
+    fakeHub({
+      now: NOW,
+      agenda: {
+        appointments: [
+          appointment("Founders' Day", { start: "2026-10-19", end: "2026-10-20", status: "ongoing" }),
+          appointment("Standup", { start: fromNow(60), end: fromNow(90) }),
+          appointment("Retro", { start: fromNow(240), end: fromNow(300) }),
+        ],
+        openings: [
+          { start: fromNow(0), end: fromNow(60), focus: false },
+          { start: fromNow(90), end: fromNow(240), focus: true },
+          { start: fromNow(300), end: fromNow(330), focus: false },
+        ],
+      },
+    });
+    render(<App />);
+    const section = await appointments();
+    await section.findByRole("listitem", { name: "Standup" });
+
+    const rows = section.getAllByRole("listitem");
+    expect(rows.map((row) => (row.dataset.opening === "true" ? "open" : row.querySelector("h4")?.textContent))).toEqual([
+      "Founders' Day",
+      "open",
+      "Standup",
+      "open",
+      "Retro",
+      "open",
+    ]);
+    expect(rows[1]?.getAttribute("aria-label")).toMatch(/^Open for 1h, /);
+    expect(within(rows[3]!).getByText("2h 30m open")).toBeTruthy();
+    expect(within(rows[3]!).getByText("Focus time")).toBeTruthy();
+    expect(within(rows[5]!).getByText("30m open")).toBeTruthy();
+    expect(section.getByText("3 today")).toBeTruthy();
+  });
+
+  it("shows Openings on a day with nothing booked, and none when the hub sends none", async () => {
+    const hub = fakeHub({ now: NOW, agenda: { openings: [{ start: fromNow(60), end: fromNow(600), focus: false }] } });
+    render(<App />);
+    const section = await appointments();
+
+    expect((await section.findByText("9h open")).closest("li")?.dataset.opening).toBe("true");
+    expect(section.queryByText("Nothing on the calendar today.")).toBeNull();
+    expect(section.getByText("Nothing booked")).toBeTruthy();
+
+    hub.answer({ now: NOW, agenda: { openings: [] } });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(section.getByText("Nothing on the calendar today.")).toBeTruthy();
+  });
+
+  it("marks Openings as last known while the calendar's Appointments are Stale", async () => {
+    fakeHub({
+      now: NOW,
+      agenda: {
+        appointments: [appointment("Standup", { sourceOk: false })],
+        openings: [{ start: fromNow(120), end: fromNow(180), focus: false }],
+        staleSources: [calendarStale],
+      },
+    });
+    render(<App />);
+
+    expect((await (await appointments()).findByText("1h open")).closest("li")?.dataset.stale).toBe("true");
   });
 
   it("says so when nothing is on the calendar today", async () => {

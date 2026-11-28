@@ -4,6 +4,8 @@ import { vi } from "vitest";
 export interface AgendaBody {
   attention?: unknown[];
   appointments?: unknown[];
+  /** null, as the hub sends it without a calendar, unless given. */
+  openings?: unknown[] | null;
   todos?: unknown[];
   staleSources?: unknown[];
 }
@@ -40,7 +42,7 @@ export function fakeHub(initial: HubBodies) {
         : path === "/api/measurements"
           ? { now, measurements }
           : path === "/api/agenda"
-            ? { now, attention: [], appointments: [], todos: [], staleSources: [], ...agenda }
+            ? { now, attention: [], appointments: [], openings: null, todos: [], staleSources: [], ...agenda }
             : { now, sources };
     return new Response(JSON.stringify(body), { status: 200 });
   });

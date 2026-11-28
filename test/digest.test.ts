@@ -17,7 +17,7 @@ const TODAY = "2026-11-10";
 const HOUR = 3_600_000;
 
 function appointment(id: string, title: string, data: object): HubItem {
-  return { source: "google-calendar:primary", type: "appointment", id, title, status: "upcoming", attention: false, updatedAt: NOW.toISOString(), data };
+  return { source: "google-calendar:primary", type: "appointment", id, title, status: "upcoming", attention: false, updatedAt: NOW.toISOString(), data: { eventType: "default", response: null, ...data } };
 }
 
 function todo(id: string, title: string, line: number, groupPath: string[], parentId: string | null = null): HubItem {
@@ -46,11 +46,14 @@ describe("the daily digest", () => {
   let dir: string;
   let dbPath: string;
   let hub: Store;
+  /** The writer's clock: when the store first holds an Item. */
+  let clock: Date;
 
   beforeEach(() => {
     dir = mkdtempSync(path.join(os.tmpdir(), "manao-digest-"));
     dbPath = path.join(dir, "hub.db");
-    hub = openStore(dbPath, { now: () => NOW });
+    clock = NOW;
+    hub = openStore(dbPath, { now: () => clock });
   });
   afterEach(() => {
     hub.close();
@@ -58,7 +61,8 @@ describe("the daily digest", () => {
   });
 
   const healthy = (source: string, staleAfterMs = HOUR) => hub.reportHealth(source, { ok: true, at: NOW.toISOString(), staleAfterMs });
-  const digest = () => digestFromStore(dbPath, NOW, AGENDA_CONFIG);
+  let agendaConfig = AGENDA_CONFIG;
+  const digest = () => digestFromStore(dbPath, NOW, agendaConfig);
   const section = (title: string) => {
     const text = digest();
     const start = text.indexOf(`## ${title}\n`);
@@ -80,8 +84,54 @@ describe("the daily digest", () => {
   });
 
   it("says plainly when there is nothing on the calendar and no open Todos", () => {
-    expect(section("Agenda")).toBe("## Agenda\n\nNothing on the calendar today.");
-    expect(section("Todos")).toBe("## Todos\n\nNo open Todos.");
+    agendaConfig = { ...AGENDA_CONFIG, appointments: false };
+    try {
+      expect(section("Agenda")).toBe("## Agenda\n\nNothing on the calendar today.");
+      expect(section("Todos")).toBe("## Todos\n\nNo open Todos.");
+    } finally {
+      agendaConfig = AGENDA_CONFIG;
+    }
+  });
+
+  it("names the Workday's Openings after the Appointments, focus time marked", () => {
+    hub.replaceItems("google-calendar:primary", "appointment", [
+      appointment("a", "Advising", { allDay: false, start: at(10, 10).toISOString(), end: at(10, 11).toISOString(), eventType: "default", response: null }),
+      appointment("f", "Focus", { allDay: false, start: at(10, 13).toISOString(), end: at(10, 15).toISOString(), eventType: "focusTime", response: null }),
+    ]);
+
+    expect(section("Agenda")).toBe(
+      [
+        "## Agenda",
+        "",
+        "- 10:00–11:00 Advising",
+        "- 13:00–15:00 Focus",
+        "",
+        "**Openings:** 09:00–10:00, 11:00–13:00, 13:00–15:00 (focus), 15:00–18:00",
+      ].join("\n"),
+    );
+  });
+
+  it("names the Openings of a day with nothing booked, and none on a day outside the Workday", () => {
+    expect(section("Agenda")).toBe("## Agenda\n\nNothing on the calendar today.\n\n**Openings:** 09:00–18:00");
+
+    agendaConfig = { workday: { ...DEFAULT_WORKDAY, days: ["sat"] }, appointments: true };
+    try {
+      expect(section("Agenda")).toBe("## Agenda\n\nNothing on the calendar today.");
+    } finally {
+      agendaConfig = AGENDA_CONFIG;
+    }
+  });
+
+  it("marks Todos open two days or more with how long, by when the hub first held them", () => {
+    clock = at(1, 6);
+    hub.replaceItems("brain-dump:todos", "todo", [todo("t1", "Carried for weeks", 1, [])]);
+    clock = at(7, 6);
+    hub.replaceItems("brain-dump:todos", "todo", [todo("t1", "Carried for weeks", 1, []), todo("t2", "Carried", 2, [])]);
+    clock = at(9, 7);
+    hub.replaceItems("brain-dump:todos", "todo", [todo("t1", "Carried for weeks", 1, []), todo("t2", "Carried", 2, []), todo("t3", "New", 3, [])]);
+    clock = NOW;
+
+    expect(section("Todos")).toBe(["## Todos", "", "- Carried for weeks (1w)", "- Carried (3d)", "- New"].join("\n"));
   });
 
   it("lists Today's Appointments all-day first, then by start, with times and unanswered ones marked", () => {
@@ -101,6 +151,8 @@ describe("the daily digest", () => {
         "- 09:00–10:00 Advising (tentative)",
         "- 14:00–15:30 Lab meeting (not answered)",
         "- from 22:00 Flight home",
+        "",
+        "**Openings:** 10:00–18:00",
       ].join("\n"),
     );
   });
