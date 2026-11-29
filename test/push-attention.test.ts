@@ -9,6 +9,7 @@ import {
   itemKey,
   type PushedItem,
   quietHoursEnd,
+  sourceLine,
 } from "../src/push/attention.js";
 
 const local = (hour: number, minute = 0, day = 28) => new Date(2026, 10, day, hour, minute);
@@ -92,6 +93,22 @@ describe("attentionPush", () => {
     expect(push).toEqual({ title: "2 things need you", body: "codex · Manaʻo / 1: finished\nStandup: starts 10:00", tag: ATTENTION_TAG });
   });
 
+  it("names one broken Source, tagged with that Source", () => {
+    const push = attentionPush([], NOW, [{ source: "google-calendar:primary", error: "not connected: run `manao auth google`" }]);
+
+    expect(push).toEqual({
+      title: "Needs you",
+      body: "Google Calendar is not working: not connected: run `manao auth google`",
+      tag: "manao:source:google-calendar:primary",
+    });
+  });
+
+  it("counts Items and Sources together, Items first", () => {
+    const push = attentionPush([agent("t1", "finished")], NOW, [{ source: "herdr:local", error: null }]);
+
+    expect(push).toEqual({ title: "2 things need you", body: "codex · Manaʻo / 1: finished\nHerdr is not working: it stopped reporting", tag: ATTENTION_TAG });
+  });
+
   it("names at most three, then how many more", () => {
     const push = attentionPush(["t1", "t2", "t3", "t4", "t5"].map((id) => agent(id, "finished")), NOW);
 
@@ -118,6 +135,18 @@ describe("attentionLine", () => {
 
   it("marks a Stale Item as last known", () => {
     expect(attentionLine(agent("t1", "needs_attention", { sourceOk: false }), NOW)).toBe("codex · Manaʻo / 1: blocked (last known)");
+  });
+});
+
+describe("sourceLine", () => {
+  it.each([
+    ["brain-dump:todos", "Brain-Dump"],
+    ["google-health:primary", "Google Health"],
+    ["paper-bot:picks", "paper-bot"],
+    ["github:me", "github:me"],
+    ["plain", "plain"],
+  ])("names %s as %s", (source, name) => {
+    expect(sourceLine({ source, error: "x" })).toBe(`${name} is not working: x`);
   });
 });
 

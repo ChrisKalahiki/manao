@@ -3,7 +3,7 @@ import { type Api, startApi } from "../api/server.js";
 import type { ItemSink, SourceAdapter } from "../core/types.js";
 import { DEFAULT_WORKDAY } from "../opening.js";
 import { loadPushKeys } from "../push/keys.js";
-import { type AttentionNotifier, createAttentionNotifier } from "../push/notifier.js";
+import { createNotifier, type Notifier } from "../push/notifier.js";
 import { createPusher, type Pusher } from "../push/pusher.js";
 import type { AgendaConfig } from "../query/queries.js";
 import { openStore, type Store } from "../store/store.js";
@@ -69,7 +69,7 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
 
   const started: SourceAdapter[] = [];
   let api: Api | undefined;
-  let notifier: AttentionNotifier | undefined;
+  let notifier: Notifier | undefined;
   const stop = async () => {
     await api?.close();
     clearInterval(pruneTimer);
@@ -83,8 +83,8 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
     if (opts.push) {
       const keys = await loadPushKeys(opts.pushKeysFile ?? resolvePushKeysPath());
       pusher = createPusher({ store, keys, log });
-      notifier = createAttentionNotifier(
-        { pusher, items: store.items, quietHours: opts.push.quietHours, now, log, batchMs: opts.pushBatchMs },
+      notifier = createNotifier(
+        { pusher, items: store.items, health: store.health, quietHours: opts.push.quietHours, now, log, batchMs: opts.pushBatchMs },
         store.items.list(),
       );
     }
@@ -112,7 +112,7 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
 }
 
 /** The store as Adapters write to it, telling the notifier of each Items write that succeeded. */
-function notifyingSink(store: Store, notifier: AttentionNotifier): ItemSink {
+function notifyingSink(store: Store, notifier: Notifier): ItemSink {
   return {
     replaceItems(source, type, items) {
       store.replaceItems(source, type, items);
