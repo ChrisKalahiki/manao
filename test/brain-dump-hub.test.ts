@@ -47,6 +47,32 @@ describe("Brain-Dump hub seam", () => {
     writeFileSync(path.join(fake.vaultRoot, path.dirname(todosFixture.note), name), "sync landed");
   };
 
+  /**
+   * fs.watch on macOS (FSEvents) can miss a change made in the first moments after it attaches, and may
+   * replay ones from just before (issue #20). The hub's poll covers that; a test asserting what the watch
+   * does first proves it live, touching `folder` until a read follows, then lets the reads settle. Touches
+   * are further apart than the Adapter's debounce, or each would put off the read it waits for.
+   */
+  const untilWatched = async (folder: string, debounceMs = 30) => {
+    const before = todoCalls();
+    await waitFor(
+      () => {
+        if (todoCalls() > before) return true;
+        writeFileSync(path.join(folder, ".probe"), String(Date.now()));
+        return false;
+      },
+      2000 + 5 * debounceMs,
+      Math.max(100, 2 * debounceMs),
+    );
+    let count = todoCalls();
+    let quietSince = Date.now();
+    await waitFor(() => {
+      if (todoCalls() !== count) [count, quietSince] = [todoCalls(), Date.now()];
+      return Date.now() - quietSince >= Math.max(150, 2 * debounceMs);
+    });
+  };
+  const noteFolder = () => path.join(fake.vaultRoot, path.dirname(todosFixture.note));
+
   const expectNoMoreReads = async (count: number, durationMs = 180) => {
     const until = Date.now() + durationMs;
     await waitFor(() => {
@@ -58,10 +84,12 @@ describe("Brain-Dump hub seam", () => {
   it("re-reads Todos after a change in the vault-relative Weekly Note folder before the poll", async () => {
     await startAdapter(new BrainDumpAdapter({ command: fake.command, debounceMs: 30, now: () => clock }));
     expect(fake.callsOf("vault")).toHaveLength(1);
+    await untilWatched(noteFolder());
+    const reads = todoCalls();
     writeFileSync(fake.fixture, JSON.stringify({ ...todosFixture, todos: [{ ...todosFixture.todos[0], state: "done" }] }));
     writeInNoteFolder();
     await waitFor(() => hub!.store.items.list({ status: "done" }).length === 1);
-    expect(todoCalls()).toBe(2);
+    expect(todoCalls()).toBe(reads + 1);
     expect(fake.callsOf("vault")).toHaveLength(1);
   });
 
@@ -72,9 +100,11 @@ describe("Brain-Dump hub seam", () => {
     // that, and the check has to outlast the window, or a late batch's read lands after it.
     const debounceMs = 300;
     await startAdapter(new BrainDumpAdapter({ command: fake.command, debounceMs }));
+    await untilWatched(noteFolder(), debounceMs);
+    const reads = todoCalls();
     for (let i = 0; i < 20; i++) writeInNoteFolder(`sync-${i}.md`);
-    await waitFor(() => todoCalls() === 2);
-    await expectNoMoreReads(2, 2 * debounceMs);
+    await waitFor(() => todoCalls() === reads + 1);
+    await expectNoMoreReads(reads + 1, 2 * debounceMs);
   });
 
   it("moves the watch when the note changes folders", async () => {
@@ -83,10 +113,12 @@ describe("Brain-Dump hub seam", () => {
     mkdirSync(newFolder);
     writeFileSync(fake.fixture, JSON.stringify({ ...todosFixture, note: "Next week/note.md" }));
     await adapter.refresh();
+    await untilWatched(newFolder);
+    const reads = todoCalls();
     writeInNoteFolder();
-    await expectNoMoreReads(2);
+    await expectNoMoreReads(reads);
     writeFileSync(path.join(newFolder, "sync.md"), "sync landed");
-    await waitFor(() => todoCalls() === 3);
+    await waitFor(() => todoCalls() === reads + 1);
   });
 
   it("keeps polling when vault is unavailable and clears the note on the first recovery read", async () => {
@@ -117,13 +149,15 @@ describe("Brain-Dump hub seam", () => {
 
   it("drops a deleted folder watch and re-arms it after recreation", async () => {
     const adapter = await startAdapter(new BrainDumpAdapter({ command: fake.command, debounceMs: 30 }));
-    const folder = path.join(fake.vaultRoot, path.dirname(todosFixture.note));
+    const folder = noteFolder();
+    await untilWatched(folder);
     rmSync(folder, { recursive: true });
     await waitFor(() => hub!.store.health.list()[0]?.note?.includes(folder) === true);
     expect(hub!.store.health.list()[0]).toMatchObject({ healthy: true, note: expect.stringContaining("folder watch unavailable") });
     mkdirSync(folder);
     await adapter.refresh();
     expect(hub!.store.health.list()[0]?.note).toBeUndefined();
+    await untilWatched(folder);
     writeFileSync(fake.fixture, JSON.stringify({ ...todosFixture, todos: [{ ...todosFixture.todos[0], state: "done" }] }));
     writeInNoteFolder();
     await waitFor(() => hub!.store.items.list({ status: "done" }).length === 1);
@@ -138,6 +172,7 @@ describe("Brain-Dump hub seam", () => {
     mkdirSync(folder);
     await adapter.refresh();
     expect(hub!.store.health.list()[0]?.note).toBeUndefined();
+    await untilWatched(folder);
     writeFileSync(fake.fixture, JSON.stringify({ ...todosFixture, note: "Future week/note.md" }));
     writeFileSync(path.join(folder, "note.md"), "sync landed");
     await waitFor(() => hub!.store.items.list({ type: "todo" }).length === 2);

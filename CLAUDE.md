@@ -172,7 +172,7 @@ test/google-health-hub.test.ts  hub seam: real Health Adapter vs FakeGoogle, tem
                          a nap, two sessions a day, midnight and UTC offsets), all or nothing, missing-scope beside a Healthy Calendar
 test/google-drive.test.ts  uploadMarkdown vs FakeGoogle's Drive (drive.file visibility, create, overwrite in place, trashed, oldest wins, missing scope, 403 reason, 5xx)
 test/digest.test.ts      the digest from a temp store read-only, injected local clock: header, each section, sleep and trends, Stale, the 60-line cap
-test/digest-process.test.ts  spawns `node dist/cli.js digest`: stdout, --out, --drive without google.client, a missing store (builds dist/ first)
+test/digest-process.test.ts  spawns `node dist/cli.js digest`: stdout, --out, --drive without google.client, a missing store
 test/google-sign-in.test.ts  sign-in seam: signIn vs FakeGoogle's consent page and code exchange, a fetch-driven "browser", temp
                          client and token; failures write nothing; a running hub turns Healthy after it
 test/opening.test.ts     pure Openings tables: empty day, meetings back to back, overlapping and over the edges, now mid-day and rounded, short gaps,
@@ -194,9 +194,10 @@ test/dashboard-build.test.ts  runs the real Vite build into a temp folder (NODE_
                          its shell list, no inline script or style, the hub serving them no-cache; shellVersion changes with any file
 test/mcp.test.ts         MCP seam: a temp store written as the hub would, the server reading it read-only, an in-process client
                          (createMcpHandler), injected clock; paper Items written by the real paper-bot Adapter against its fake; plus one
-                         smoke test spawning `node dist/cli.js mcp` (builds dist/ first)
-test/run-process.test.ts  spawns `node dist/cli.js run` on a temp store and config: startup line, exit 0 on SIGTERM, non-zero with the field or port on stderr (what launchd relies on; builds dist/ first)
+                         smoke test spawning `node dist/cli.js mcp`
+test/run-process.test.ts  spawns `node dist/cli.js run` on a temp store and config: startup line, exit 0 on SIGTERM, non-zero with the field or port on stderr (what launchd relies on)
 test/launchd-template.test.ts  both plist templates (hub, digest): keys, label, PATH, no username or home path, `plutil -lint` on macOS only
+test/global-setup.ts     vitest globalSetup: builds dist/ once before any test file, for the tests that spawn `node dist/cli.js` (one build per file let one rewrite dist/ while another ran it)
 test/exports.test.ts     pins the package's exported names (see CODING_STANDARDS.md)
 test/helpers.ts          FakeHerdrCore (a stand-in herdr-core JSON-RPC socket) and terminal(), MemorySink
 dashboard/index.html     the page; Vite's entry

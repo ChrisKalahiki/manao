@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openStore } from "../src/store/store.js";
-import { buildDist, waitFor } from "./helpers.js";
+import { waitFor } from "./helpers.js";
 
 interface Exit {
   code: number | null;
@@ -33,11 +33,19 @@ class RunProcess {
     });
   }
 
+  /** Stops waiting as soon as the process exits, so a hub that died says why rather than timing the test out. */
   async startupLine(): Promise<string> {
     const find = () => this.stdout.split("\n").find((l) => l.startsWith("manao: hub running"));
-    await waitFor(() => find() !== undefined, 10_000, 20).catch(() => undefined);
+    let exited: number | null | undefined;
+    const exit = this.closed.then(
+      ({ code }) => {
+        exited = code;
+      },
+      () => {},
+    );
+    await Promise.race([waitFor(() => find() !== undefined, 10_000, 20).catch(() => undefined), exit]);
     const line = find();
-    if (!line) throw new Error(`no startup line; stderr: ${this.stderr}`);
+    if (!line) throw new Error(`no startup line${exited === undefined ? "" : `; exited ${exited}`}; stderr: ${this.stderr}`);
     return line;
   }
 
@@ -68,9 +76,6 @@ describe("manao run as a process (the contract launchd relies on)", () => {
     return started;
   };
 
-  beforeAll(() => {
-    buildDist();
-  }, 60_000);
   beforeEach(() => {
     dir = mkdtempSync(path.join(os.tmpdir(), "manao-run-"));
   });
