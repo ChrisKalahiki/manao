@@ -5,7 +5,7 @@ import path from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import Database from "better-sqlite3";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startApi } from "../src/api/server.js";
 import type { HubItem } from "../src/core/types.js";
 import { type ManaoMcp, manaoMcp } from "../src/mcp/server.js";
@@ -13,7 +13,6 @@ import { DEFAULT_WORKDAY } from "../src/opening.js";
 import { PaperBotAdapter } from "../src/paper-bot/adapter.js";
 import type { AgendaConfig } from "../src/query/queries.js";
 import { openStore, type Store } from "../src/store/store.js";
-import { buildDist } from "./helpers.js";
 import { fakePaperBot, T0 as PAPER_T0 } from "./paper-bot-helper.js";
 
 const T0 = "2026-10-19T08:00:00.000Z";
@@ -691,9 +690,6 @@ function converse(args: string[], env: Record<string, string>, messages: object[
 describe("MCP: manao mcp over stdio", () => {
   let h: Harness;
 
-  beforeAll(() => {
-    buildDist();
-  }, 60_000);
   beforeEach(() => {
     h = new Harness();
     h.writer().replaceItems("herdr:local", "agent", [agent("working", "running", false)]);

@@ -2,9 +2,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openStore } from "../src/store/store.js";
-import { buildDist } from "./helpers.js";
 
 /** `node dist/cli.js digest` as launchd starts it, against a temp config and store. */
 describe("manao digest as a process", () => {
@@ -12,7 +11,6 @@ describe("manao digest as a process", () => {
   let dbPath: string;
   let configPath: string;
 
-  beforeAll(() => buildDist(), 60_000);
   beforeEach(() => {
     dir = mkdtempSync(path.join(os.tmpdir(), "manao-digest-cli-"));
     dbPath = path.join(dir, "hub.db");
