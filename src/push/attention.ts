@@ -5,8 +5,9 @@ import type { QuietHours } from "../hub/config.js";
 import type { PushMessage } from "./pusher.js";
 
 /**
- * The pure rules behind Pushes about Attention: which writes are rises, what a
- * Push about some Items says, and when quiet hours hold them back.
+ * The pure rules behind Pushes about what needs the user: which writes are
+ * rises, what a Push about some Items and Sources says, and when quiet hours
+ * hold them back.
  */
 
 type ItemIdentity = Pick<HubItem, "source" | "type" | "id">;
@@ -43,19 +44,44 @@ const NAMED_MAX = 3;
 /** The tag of a Push about several Items, so a newer one replaces it. */
 export const ATTENTION_TAG = "manao:attention";
 
-/** One Push for `items` (at least one): a single Item by name, several counted with the first three named. */
-export function attentionPush(items: readonly PushedItem[], now: Date): PushMessage {
-  const [only] = items;
-  if (items.length === 1 && only) {
-    return { title: "Needs you", body: attentionLine(only, now), tag: `manao:item:${only.source}:${only.type}:${only.id}` };
-  }
-  const named = items.slice(0, NAMED_MAX).map((item) => attentionLine(item, now));
-  const more = items.length - named.length;
+/** A Source as a Push names it: its id and its Health `error`, null when it simply stopped reporting. */
+export interface BrokenSource {
+  source: string;
+  error?: string | null;
+}
+
+/**
+ * One Push for `items` and `sources` (at least one between them): a single one
+ * by name, tagged with it, or several counted with the first three named.
+ */
+export function attentionPush(items: readonly PushedItem[], now: Date, sources: readonly BrokenSource[] = []): PushMessage {
+  const lines = [...items.map((item) => attentionLine(item, now)), ...sources.map(sourceLine)];
+  const [item] = items;
+  const [source] = sources;
+  if (lines.length === 1 && item) return { title: "Needs you", body: lines.join(""), tag: `manao:item:${item.source}:${item.type}:${item.id}` };
+  if (lines.length === 1 && source) return { title: "Needs you", body: lines.join(""), tag: `manao:source:${source.source}` };
+  const named = lines.slice(0, NAMED_MAX);
+  const more = lines.length - named.length;
   return {
-    title: `${items.length} things need you`,
+    title: `${lines.length} things need you`,
     body: [...named, ...(more > 0 ? [`and ${more} more`] : [])].join("\n"),
     tag: ATTENTION_TAG,
   };
+}
+
+/** What a Source id's prefix names, as a Push says it; another Source keeps its id. */
+const SOURCE_NAMES: Record<string, string> = {
+  herdr: "Herdr",
+  "brain-dump": "Brain-Dump",
+  "google-calendar": "Google Calendar",
+  "google-health": "Google Health",
+  "paper-bot": "paper-bot",
+};
+
+/** "Google Calendar is not working: not connected: run `manao auth google`". */
+export function sourceLine({ source, error }: BrokenSource): string {
+  const name = SOURCE_NAMES[source.split(":")[0] ?? ""] ?? source;
+  return `${name} is not working: ${error ?? "it stopped reporting"}`;
 }
 
 const agentSchema = z.object({

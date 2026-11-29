@@ -599,6 +599,48 @@ describe("Google Calendar hub seam", () => {
       ]);
     });
 
+    it("sends one Push when the token is removed and the Calendar stays Unhealthy for 15 minutes", async () => {
+      // #given
+      await connect();
+      fake.entries.set(PRIMARY_ID, [timed("Standup", local(21, 13), local(21, 13, 15))]);
+      const service = await new FakePushService().listen();
+      const phone = fakeDevice(service.endpoint("/phone"));
+      const config = parseConfig({ google: { client: clientFile }, sources: { googleCalendar: {} }, api: false });
+      hub = await startHub({
+        dbPath: path.join(dir, "hub.db"),
+        adapters: createAdapters(config, () => clock, { googleEndpoints: fake.endpoints, googleTimeoutMs: 500 }),
+        eventRetentionDays: 30,
+        push: { quietHours: { start: "22:00", end: "08:00" } },
+        pushKeysFile: path.join(dir, "push-keys.json"),
+        now: () => clock,
+        log: () => {},
+      });
+      hub.store.pushSubscriptions.add(phone.subscription);
+      rmSync(tokenFile);
+
+      // #when
+      for (let minute = 1; minute <= 25; minute++) {
+        clock = local(21, 9, minute);
+        await vi.advanceTimersByTimeAsync(60_000);
+        // The poll reads the token file, real I/O that fake timers do not wait for.
+        for (let i = 0; i < 50 && health()?.ok !== false && minute >= 5; i++) await new Promise((resolve) => setImmediate(resolve));
+      }
+      const error = health()?.error;
+      await hub.stop();
+      hub = undefined;
+      await service.close();
+
+      // #then
+      expect(error).toMatch(/not connected: run `manao auth google`$/);
+      expect(service.received.map((push) => JSON.parse(phone.decrypt(push.body)))).toEqual([
+        {
+          title: "Needs you",
+          body: `Google Calendar is not working: ${error}`,
+          tag: "manao:source:google-calendar:primary",
+        },
+      ]);
+    });
+
     it("moves updatedAt only on a tick that changes something", async () => {
       await connect();
       fake.entries.set(PRIMARY_ID, [timed("standup", local(21, 10), local(21, 10, 15))]);

@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HubItem } from "../src/core/types.js";
 import type { PushMessage, Pusher } from "../src/push/pusher.js";
-import { type AttentionNotifier, createAttentionNotifier } from "../src/push/notifier.js";
+import { createNotifier, type Notifier } from "../src/push/notifier.js";
 import { openStore, type Store } from "../src/store/store.js";
 
 const SOURCE = "herdr:local";
 const local = (hour: number, minute = 0, day = 28) => new Date(2026, 10, day, hour, minute);
 const QUIET = { start: "22:00", end: "08:00" };
+const MINUTE = 60_000;
 
 const agent = (id: string, status: "running" | "needs_attention" | "finished"): HubItem => ({
   source: SOURCE,
@@ -19,11 +20,11 @@ const agent = (id: string, status: "running" | "needs_attention" | "finished"): 
   data: { where: null, agentKind: null, name: id, statusLabel: null },
 });
 
-describe("AttentionNotifier", () => {
+describe("Notifier", () => {
   let clock: Date;
   let store: Store;
   let sent: PushMessage[];
-  let notifier: AttentionNotifier;
+  let notifier: Notifier;
   let log: string[];
 
   const pusher: Pusher = {
@@ -35,20 +36,25 @@ describe("AttentionNotifier", () => {
   };
 
   const start = (stored: readonly HubItem[] = []) => {
-    notifier = createAttentionNotifier({ pusher, items: store.items, quietHours: QUIET, now: () => clock, log: (line) => log.push(line) }, stored);
+    notifier = createNotifier({ pusher, items: store.items, health: store.health, quietHours: QUIET, now: () => clock, log: (line) => log.push(line) }, stored);
   };
   /** Writes one Source's agents as the hub's sink does: the store, then the notifier. */
   const write = (...items: HubItem[]) => {
     store.replaceItems(SOURCE, "agent", items);
     notifier.written(SOURCE, "agent", items);
   };
+  /** Moves the hub's clock and the timers together, a minute at most at a time, so each Health check sees its own time. */
   const wait = async (ms: number) => {
-    clock = new Date(clock.getTime() + ms);
-    await vi.advanceTimersByTimeAsync(ms);
+    for (let left = ms; left > 0; left -= MINUTE) {
+      const step = Math.min(left, MINUTE);
+      clock = new Date(clock.getTime() + step);
+      await vi.advanceTimersByTimeAsync(step);
+    }
   };
+  const failing = (source: string, error: string) => store.reportHealth(source, { ok: false, at: clock.toISOString(), error, staleAfterMs: 86_400_000 });
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     clock = local(10);
     store = openStore(":memory:", { now: () => clock });
     store.reportHealth(SOURCE, { ok: true, at: clock.toISOString(), staleAfterMs: 86_400_000 });
@@ -164,6 +170,57 @@ describe("AttentionNotifier", () => {
 
       write(agent("t1", "running"));
       await wait(local(8, 0, 29).getTime() - clock.getTime());
+
+      expect(sent).toEqual([]);
+    });
+  });
+
+  describe("Unhealthy Sources", () => {
+    it("sends one Push naming a Source Unhealthy for 15 minutes, with its error", async () => {
+      // #given
+      failing("google-calendar:primary", "not connected: run `manao auth google`");
+      start();
+
+      // #when
+      await wait(14 * MINUTE);
+      const early = sent.length;
+      await wait(MINUTE + 30_000);
+
+      // #then
+      expect([early, sent]).toEqual([
+        0,
+        [{ title: "Needs you", body: "Google Calendar is not working: not connected: run `manao auth google`", tag: "manao:source:google-calendar:primary" }],
+      ]);
+    });
+
+    it("sends nothing more while it stays Unhealthy", async () => {
+      failing("google-calendar:primary", "unreachable");
+      start();
+
+      await wait(2 * 60 * MINUTE);
+
+      expect(sent).toHaveLength(1);
+    });
+
+    it("joins the quiet-hours summary when still Unhealthy at their end", async () => {
+      clock = local(23);
+      failing("brain-dump:todos", "brain-dump not found");
+      start();
+      write(agent("t1", "needs_attention"));
+
+      await wait(local(8, 0, 29).getTime() - clock.getTime() + 30_000);
+
+      expect(sent).toEqual([{ title: "2 things need you", body: "t1: blocked\nBrain-Dump is not working: brain-dump not found", tag: "manao:attention" }]);
+    });
+
+    it("is left out of the summary when it recovered before their end", async () => {
+      clock = local(23);
+      failing("brain-dump:todos", "brain-dump not found");
+      start();
+      await wait(60 * MINUTE);
+
+      store.reportHealth("brain-dump:todos", { ok: true, at: clock.toISOString(), staleAfterMs: 86_400_000 });
+      await wait(local(8, 0, 29).getTime() - clock.getTime() + 30_000);
 
       expect(sent).toEqual([]);
     });
