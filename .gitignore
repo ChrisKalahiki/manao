@@ -25,3 +25,6 @@ client_secret*.json
 
 .claude/worktrees/
 .claude/settings.local.json
+
+# macOS Finder metadata
+.DS_Store
